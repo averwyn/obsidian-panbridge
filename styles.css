@@ -14,6 +14,7 @@
 }
 
 .panbridge-panel .setting-item-control {
+	min-width: 0;
 	flex-wrap: wrap;
 	gap: 8px;
 }
@@ -51,10 +52,6 @@
 .panbridge-panel .search-input-container {
 	min-width: 0;
 	max-width: 100%;
-}
-
-.panbridge-panel .setting-item-control:has(.search-input-container) {
-	min-width: 0;
 }
 
 .panbridge-hint {

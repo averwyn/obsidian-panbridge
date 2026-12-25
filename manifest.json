@@ -1,7 +1,7 @@
 {
 	"id": "panbridge",
 	"name": "PanBridge for Baidu Netdisk",
-	"version": "0.8.0",
+	"version": "0.8.1",
 	"minAppVersion": "1.12.3",
 	"description": "用百度网盘同步笔记和附件，可选双向、仅上传或仅下载。支持同步预览、冲突保留和批量删除保护。需自备百度网盘开发者应用，无需 WebDAV.",
 	"author": "averwyn",

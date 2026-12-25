@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-panbridge",
-	"version": "0.8.0",
+	"version": "0.8.1",
 	"private": true,
 	"description": "用自己的百度网盘开发者应用同步 Obsidian 笔记和附件，无需 WebDAV。支持双向同步、仅上传和仅下载，可预览变更、保留冲突版本、拦截批量删除。",
 	"repository": "github:averwyn/obsidian-panbridge",
