@@ -3,6 +3,7 @@
 }
 
 .panbridge-modal .panbridge-panel .panbridge-hint[hidden],
+.panbridge-modal .panbridge-panel .setting-item[hidden],
 .panbridge-modal .panbridge-panel .setting-item-control button[hidden] {
 	display: none;
 }
@@ -47,6 +48,15 @@
 	max-width: 100%;
 }
 
+.panbridge-panel .search-input-container {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.panbridge-panel .setting-item-control:has(.search-input-container) {
+	min-width: 0;
+}
+
 .panbridge-hint {
 	color: var(--text-muted);
 	line-height: 1.6;
@@ -87,5 +97,9 @@
 
 	.panbridge-panel .setting-item-control {
 		justify-content: flex-start;
+	}
+
+	.panbridge-panel .search-input-container {
+		flex: 1 1 145px;
 	}
 }

@@ -16,6 +16,7 @@ import type { ConflictSyncPort } from './conflict-registry';
 import { reconcileManagedConflicts } from './managed-conflict-reconciler';
 import { downloadSyncFile, verifyDownloadedContent } from './sync-download';
 import { LocalFileChangedError } from './sync-errors';
+import { checkReview, reviewScan, type SyncDirection, type SyncReview, type SyncScan } from './sync-review';
 
 export interface LocalSyncPort {
 	list(): Promise<LocalSyncEntry[]>;
@@ -34,7 +35,7 @@ export interface StagedLocalFile {
 
 export interface RemoteSyncPort {
 	list(): Promise<RemoteSyncEntry[]>;
-	upload(path: string, bytes: ArrayBuffer, md5: string): Promise<void>;
+	upload(path: string, bytes: ArrayBuffer, md5: string, expected?: RemoteSyncEntry): Promise<void>;
 	download(fileId: string): Promise<ArrayBuffer>;
 	downloadChunks?(fileId: string, size: number): AsyncIterable<ArrayBuffer>;
 	listDeletionEvents?(): Promise<DeletionEvent[]>;
@@ -49,6 +50,8 @@ export interface SyncSummary {
 	conflicts: number;
 	skippedTooLarge: number;
 	failed: number;
+	ignored?: number;
+	protected?: number;
 	details: string[];
 }
 
@@ -57,6 +60,8 @@ export class SyncEngine {
 		local: LocalSyncPort;
 		remote: RemoteSyncPort;
 		baseline: Record<string, string>;
+		direction?: SyncDirection;
+		reviewContext?: string;
 		conflictPath?: (path: string) => string;
 		maxDownloadBytes?: number;
 		deletionPropagation?: DeletionPropagationOptions;
@@ -65,7 +70,7 @@ export class SyncEngine {
 		conflictResolutionCursor?: Record<string, string>;
 	}) {}
 
-	async run(): Promise<SyncSummary> {
+	private async scan(): Promise<SyncScan> {
 		const [
 			localEntries,
 			remoteEntries,
@@ -77,6 +82,30 @@ export class SyncEngine {
 			this.options.remote.listDeletionEvents?.() ?? Promise.resolve([]),
 			this.options.conflicts?.list() ?? Promise.resolve([]),
 		]);
+		return { localEntries, remoteEntries, deletionEvents, conflictStates };
+	}
+
+	private compare(scan: SyncScan, fingerprint: boolean): SyncReview {
+		const { local, remote, direction = 'two-way' } = this.options;
+		return reviewScan(scan, {
+			direction,
+			context: this.options.reviewContext ?? '',
+			baseline: this.options.baseline,
+			deletionEnabled: direction === 'two-way' && this.options.deletionPropagation?.enabled === true,
+			deletionCursor: this.options.deletionEventCursor ?? {},
+			resolutionCursor: this.options.conflictResolutionCursor ?? {},
+			downloadLimit: local.stageChunks && remote.downloadChunks
+				? Infinity : this.options.maxDownloadBytes ?? MAX_SYNC_FILE_BYTES,
+		}, fingerprint);
+	}
+
+	async preview(): Promise<SyncReview> {
+		return this.compare(await this.scan(), true);
+	}
+
+	async run(confirmed?: SyncReview): Promise<SyncSummary> {
+		const scan = await this.scan();
+		const { localEntries, remoteEntries, deletionEvents, conflictStates } = scan;
 		const summary: SyncSummary = {
 			uploaded: 0,
 			downloaded: 0,
@@ -87,6 +116,12 @@ export class SyncEngine {
 			failed: 0,
 			details: [],
 		};
+		const single = this.options.direction && this.options.direction !== 'two-way';
+		if (single || confirmed || this.options.deletionPropagation?.enabled) {
+			const review = this.compare(scan, Boolean(confirmed));
+			checkReview(review, confirmed);
+			if (single) return this.runOneWay(scan, review, summary);
+		}
 		const deletionEventCursor = this.options.deletionEventCursor ?? {};
 		const deletionState = new DeletionSyncState(
 			deletionEvents,
@@ -254,13 +289,7 @@ export class SyncEngine {
 				}
 				switch (item.action) {
 				case 'upload': {
-					const bytes = await this.options.local.read(item.path);
-					const actualHash = md5ArrayBuffer(bytes);
-					if (actualHash !== item.hash) throw new LocalFileChangedError();
-					await this.options.remote.upload(item.path, bytes, actualHash);
-					this.options.baseline[item.path] = actualHash;
-					summary.uploaded += 1;
-					summary.details.push(`upload ${item.path}`);
+					await this.upload(item, summary, remoteByPath.get(item.path));
 					break;
 				}
 				case 'download': {
@@ -368,6 +397,59 @@ export class SyncEngine {
 			}
 		}
 		deletionState.acknowledgeAbsentDeletes(new Set(localByPath.keys()));
+		return summary;
+	}
+
+	private async upload(item: Pick<LocalSyncEntry, 'path' | 'hash'>, summary: SyncSummary, expected?: RemoteSyncEntry): Promise<void> {
+		const bytes = await this.options.local.read(item.path);
+		const actualHash = md5ArrayBuffer(bytes);
+		if (actualHash !== item.hash) throw new LocalFileChangedError();
+		await this.options.remote.upload(item.path, bytes, actualHash, expected);
+		this.options.baseline[item.path] = actualHash;
+		summary.uploaded += 1;
+		summary.details.push(`upload ${item.path}`);
+	}
+
+	// Separate from two-way reconciliation: no archive, resolution or deletion writes in either direction.
+	private async runOneWay(scan: SyncScan, review: SyncReview, summary: SyncSummary): Promise<SyncSummary> {
+		const { local, remote, baseline } = this.options;
+		const here = new Map(scan.localEntries.map((entry) => [entry.path, entry]));
+		const there = new Map(scan.remoteEntries.map((entry) => [entry.path, entry]));
+		const changed = new Set(review.changes.map(({ path }) => path));
+		const retained = new Set(scan.deletionEvents.map((event) => event.path));
+		for (const path of Object.keys(baseline)) {
+			if (!here.has(path) && !there.has(path) && !retained.has(path) && !changed.has(path)) delete baseline[path];
+		}
+		for (const [path, file] of here) {
+			if (!changed.has(path) && there.get(path)?.hash === file.hash) baseline[path] = file.hash;
+		}
+		for (const { action, path } of review.changes) {
+			try {
+				if (action === 'upload' && review.direction === 'upload-only') {
+					await this.upload(here.get(path)!, summary, there.get(path));
+				} else if (action === 'download' && review.direction === 'download-only') {
+					const result = await downloadSyncFile({
+						local, remote, entry: there.get(path)!, targetPath: path,
+						maxDownloadBytes: this.options.maxDownloadBytes ?? MAX_SYNC_FILE_BYTES,
+						expectedLocalHash: here.get(path)?.hash ?? null,
+					});
+					baseline[path] = result.hash;
+					summary.downloaded++;
+					summary.details.push(`download ${path}`);
+				} else if (action === 'skip-too-large') {
+					summary.skippedTooLarge++;
+					summary.details.push(`too-large ${path}`);
+				} else if (action === 'protected' || action === 'skip-unknown') {
+					summary.protected = (summary.protected ?? 0) + 1;
+					summary.details.push(`${action} ${path}`);
+				} else {
+					summary.ignored = (summary.ignored ?? 0) + 1;
+					summary.details.push(`ignored ${path}`);
+				}
+			} catch (error) {
+				recordFailure(summary, action, path, error);
+			}
+		}
 		return summary;
 	}
 }

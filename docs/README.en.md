@@ -19,7 +19,15 @@ For manual installation, download the `panbridge-*.zip` package from [GitHub Rel
 3. Select **设置目录**. Enter the exact app name and a dedicated subfolder. Check the preview, for example `/apps/MyNotesApp/Notes`. Use the same account, app and folder on every device for this vault. Keep separate vaults in separate folders.
 4. Select **连接账号**, approve access on Baidu's page and paste the one-time code into the dialog. In the cloud icon's sync center, use **检查连接** to prepare the folder and **测试传输** to upload and read back a hidden test file.
 5. Check **查看本地范围** to review local files. This preview is offline. Exclude sensitive paths on each device in **排除规则**, one rule per line, such as `private/**` or `*.zip`. Hidden paths, configuration folders and temporary files are skipped.
-6. Start with an empty remote folder. Choose **立即同步** on the first device and verify the files in Netdisk. Then connect a second device with an empty vault and run a manual sync. Automatic sync and deletion propagation are off by default. After authorization or switching folders, explicitly resume any scheduled sync.
+6. Start with an empty remote folder. Choose **预览同步** on the first device, check the plan and select **执行同步**. Verify the files in Netdisk before connecting a second device with an empty vault. Automatic sync and deletion propagation are off by default.
+
+## Direction and preview
+
+Choose **同步方向** on each device. **双向同步** (two-way) is the default for existing and new users. **仅上传** sends files from this device. **仅下载** receives files from an existing Netdisk folder and disables the transfer test. One-way sync leaves independent destination edits alone, skips active deletion records and preserves divergent versions. Return to two-way sync for conflict resolution or recovery. Changing direction pauses automatic sync and disables deletion propagation.
+
+**预览同步** scans local files and reads remote listings and records without transferring note or attachment contents. Filtering only changes the display. Confirmation rescans the full selection and stops if the visible versions or settings changed. Missing hashes may require a download during execution. Regular uploads recheck the target directory before committing. There is still a race between this check and the write.
+
+Two-way sync stops before 10 or more potential deletions in total, or at least 3 affecting 25% or more on either side. The counts use the recorded common versions for outgoing deletions and the in-scope local files for incoming deletions. Check the folder and exclusions, then preview and confirm on each affected device.
 
 ## Conflict handling and recovery
 

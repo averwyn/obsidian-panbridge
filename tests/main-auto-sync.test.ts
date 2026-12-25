@@ -12,6 +12,17 @@ vi.mock('../src/auth/authorization-controller', () => ({ BaiduAuthorizationContr
 vi.mock('../src/netdisk/netdisk-controller', () => ({ NetdiskController: class {} }));
 vi.mock('../src/commands', () => ({ registerCommands: () => undefined }));
 vi.mock('../src/ui/sync-entry-points', () => ({ registerSyncEntryPoints: () => undefined }));
+const pendingReview = vi.hoisted(() => ({ close: (_accepted: boolean) => {} }));
+vi.mock('../src/ui/sync-review-modal', () => ({
+	SyncReviewModal: class {
+		accepted = false;
+		setCloseCallback(callback: () => void) {
+			pendingReview.close = (accepted) => { this.accepted = accepted; callback(); };
+			return this;
+		}
+		open() {}
+	},
+}));
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -142,6 +153,31 @@ describe('changing the destination', () => {
 		});
 		return plugin;
 	}
+	it('keeps a legacy two-way device enabled and pauses an unrecognized saved direction', async () => {
+		const plugin = harness();
+		const legacy = { deviceId: 'device-test', deletePropagationEnabled: true, autoSyncOnChange: true };
+		Object.assign(plugin, { loadData: async () => legacy });
+		await plugin.loadSettings();
+		expect(plugin.settings).toMatchObject({ ...legacy, syncDirection: 'two-way', autoSyncPaused: false });
+		Object.assign(plugin, { loadData: async () => ({ ...legacy, syncDirection: 'newer-setting' }) });
+		await plugin.loadSettings();
+		expect(plugin.settings).toMatchObject({ syncDirection: 'two-way', autoSyncPaused: true, deletePropagationEnabled: false });
+	});
+	it('blocks other runs until the modal closes and passes the accepted scan only once', async () => {
+		const plugin = harness();
+		const plan = { direction: 'two-way', snapshot: 'abc' };
+		const run = vi.fn(async () => undefined);
+		Object.assign(plugin, { netdiskController: { isSyncing: () => false, previewSync: async () => plan, syncNow: run } });
+		await plugin.previewSync();
+		expect(plugin.isSyncRunning()).toBe(true);
+		plugin.syncNow();
+		pendingReview.close(false);
+		expect(plugin.isSyncRunning()).toBe(false);
+		expect(run).not.toHaveBeenCalled();
+		await plugin.previewSync();
+		pendingReview.close(true);
+		expect(run).toHaveBeenCalledExactlyOnceWith(plan);
+	});
 	it('clears the old context and retains automatic preferences while pausing them', async () => {
 		const plugin = harness(); plugin.settings.autoSyncOnChange = true;
 		await plugin.changeRemoteRoot('/apps/test/new/');
@@ -171,5 +207,29 @@ describe('changing the destination', () => {
 		vi.spyOn(plugin, 'saveData').mockRejectedValue(new Error('disk full'));
 		await expect(plugin.setAutoSyncPaused(false)).rejects.toThrow();
 		expect(plugin.settings.autoSyncPaused).toBe(true);
+	});
+	it('persists the direction per device, disarms deletes and preserves the known common version', async () => {
+		const plugin = harness();
+		const save = vi.spyOn(plugin, 'saveData');
+		Object.assign(plugin.settings, { autoSyncOnChange: true, deletePropagationEnabled: true,
+			confirmedDeletionScope: 'scope', lastSuccessfulSyncAt: 99 });
+		await plugin.changeSyncDirection('download-only');
+		expect(plugin.settings).toMatchObject({
+			syncDirection: 'download-only', deletePropagationEnabled: false, confirmedDeletionScope: '',
+			autoSyncPaused: true, autoSyncOnChange: true, syncBaseline: { 'note.md': 'base' }, lastSuccessfulSyncAt: 0,
+		});
+		await plugin.changeSyncDirection('two-way');
+		expect(plugin.settings.deletePropagationEnabled).toBe(false);
+		expect(save).toHaveBeenCalledTimes(2);
+	});
+	it('does not silently change direction on a busy device or a failed settings write', async () => {
+		const plugin = harness();
+		const before = structuredClone(plugin.settings);
+		vi.spyOn(plugin, 'isSyncRunning').mockReturnValueOnce(true);
+		await expect(plugin.changeSyncDirection('upload-only')).rejects.toThrow();
+		vi.spyOn(plugin, 'saveData').mockRejectedValueOnce(new Error('disk full'));
+		await expect(plugin.changeSyncDirection('download-only')).rejects.toThrow();
+		expect(plugin.settings).toEqual(before);
+		expect(plugin.isSyncRunning()).toBe(false);
 	});
 });

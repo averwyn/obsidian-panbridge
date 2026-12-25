@@ -68,12 +68,13 @@ export class NetdiskConflictController {
 		remoteRoot: string,
 		scope: string,
 		getRemoteFiles: GetRemoteFiles,
+		settings = this.getSettings(),
 	): ConflictRegistry {
-		const settings = this.getSettings();
 		this.prepareScope(settings, scope);
 		const store = this.createStore(
 			accessToken,
 			remoteRoot,
+			settings,
 		);
 		const repository: ConflictRepository = {
 			list: async () => this.inScope(await store.list(await getRemoteFiles())),
@@ -247,8 +248,8 @@ export class NetdiskConflictController {
 	private createStore(
 		accessToken: string,
 		remoteRoot: string,
+		settings = this.getSettings(),
 	): ConflictRecordStore {
-		const settings = this.getSettings();
 		return new ConflictRecordStore({
 			remoteRoot,
 			recordCache: settings.conflictRecordCache,

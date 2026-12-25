@@ -4,7 +4,7 @@ import { NetdiskController } from '../src/netdisk/netdisk-controller';
 import { DEFAULT_SETTINGS } from '../src/settings';
 import { md5ArrayBuffer } from '../src/sync/content-hash';
 
-const request = vi.hoisted(() => vi.fn());
+const request = vi.hoisted(() => vi.fn<(options: { url: string; body?: string | ArrayBuffer }) => Promise<unknown>>());
 vi.mock('obsidian', () => ({
 	App: class {}, Modal: class {}, Notice: class {}, TFile: class {},
 	Platform: { isMobile: false }, normalizePath: (path: string) => path, requestUrl: request,
@@ -16,7 +16,8 @@ const decode = (value: ArrayBuffer) => new TextDecoder().decode(value);
 
 // Simulate only the remote HTTP contract. The two controllers use separate vaults,
 // caches and settings, and the real request adapters, planner and conflict stores.
-function fakeNetdisk() {
+function fakeNetdisk(beforeCreate?: (files: Map<string, { id: number; bytes: ArrayBuffer }>, path: string) => void,
+	omitMd5 = false) {
 	const files = new Map<string, { id: number; bytes: ArrayBuffer }>();
 	const folders = new Set<string>();
 	const parts = new Map<string, ArrayBuffer>();
@@ -37,7 +38,8 @@ function fakeNetdisk() {
 				return { json: { errno: 0, list: [
 					...[...folders].filter(child).map((name) => ({ isdir: 1, path: name })),
 					...[...files].filter(([name]) => child(name)).map(([name, file]) => ({
-						isdir: 0, path: name, fs_id: file.id, size: file.bytes.byteLength, md5: md5ArrayBuffer(file.bytes),
+						isdir: 0, path: name, fs_id: file.id, size: file.bytes.byteLength,
+						md5: omitMd5 ? undefined : md5ArrayBuffer(file.bytes),
 					})),
 				] } };
 			}
@@ -46,6 +48,7 @@ function fakeNetdisk() {
 				const payload = decode(body as ArrayBuffer);
 				const bytes = encode(payload.slice(payload.indexOf('\r\n\r\n') + 4, payload.lastIndexOf('\r\n--')));
 				parts.set(path, bytes);
+				beforeCreate?.(files, path);
 				return { json: { md5: md5ArrayBuffer(bytes) } };
 			}
 			case 'create': {
@@ -104,6 +107,144 @@ function device(deviceId: string) {
 }
 
 describe('two devices using the public plugin defaults', () => {
+	it('detects same-ID edits during upload when the directory response has no hash', async () => {
+		let competing = false;
+		const remote = fakeNetdisk((files, path) => {
+			if (competing) files.get(path)!.bytes = encode('other');
+		}, true);
+		const a = device('desktop-device');
+		await a.controller.verifyConnection();
+		for (const value of ['first', 'after']) {
+			a.put('note.md', encode(value));
+			await a.controller.syncNow();
+			expect(decode(remote.get(`${root}/note.md`)!.bytes)).toBe(value);
+		}
+		competing = true;
+		a.put('note.md', encode('local'));
+		await a.controller.syncNow();
+		expect(decode(remote.get(`${root}/note.md`)!.bytes)).toBe('other');
+		expect(a.settings.lastSyncOutcome).toBe('partial');
+	});
+
+	it('requires a separate confirmation on each device before propagating or applying a large deletion', async () => {
+		const remote = fakeNetdisk();
+		const a = device('desktop-device'), b = device('mobile-device');
+		for (const name of ['甲.md', '乙.md', '丙.md']) a.put(name, encode(name));
+		for (const endpoint of [a, b]) {
+			await endpoint.controller.verifyConnection();
+			await endpoint.controller.syncNow();
+			endpoint.settings.deletePropagationEnabled = true;
+			await endpoint.controller.syncNow();
+		}
+		a.files.clear();
+		const first = await a.controller.previewSync();
+		expect(first?.bulkDeletes).toBe(3);
+		await a.controller.syncNow();
+		expect(a.settings.lastSyncErrors.join()).toContain('批量删除保护');
+		expect(remote.size).toBe(3);
+		await a.controller.syncNow(first);
+		expect(a.settings.lastSyncErrors).toEqual([]);
+		expect(remote.size).toBe(6);
+		const second = await b.controller.previewSync();
+		expect(second?.bulkDeletes).toBe(3);
+		expect(second?.changes.every((change) => change.action === 'delete-local')).toBe(true);
+		await b.controller.syncNow();
+		expect(b.files.size).toBe(3);
+		expect(b.settings.lastSyncErrors.join()).toContain('批量删除保护');
+		await b.controller.syncNow(second);
+		expect(b.files.size).toBe(0);
+		expect(remote.size).toBe(6);
+	});
+
+	it('does not reuse a stale hash after approving a deep scan of a same-size local edit', async () => {
+		const remote = fakeNetdisk();
+		const a = device('desktop-device');
+		await a.controller.verifyConnection();
+		const note = a.put('note.md', encode('before'));
+		await a.controller.syncNow();
+		await a.controller.syncNow();
+		note.bytes = encode('edited');
+		const plan = await a.controller.previewSync();
+		expect(plan?.changes[0]?.action).toBe('upload');
+		await a.controller.syncNow(plan);
+		expect(decode(remote.get(`${root}/note.md`)!.bytes)).toBe('edited');
+		request.mockClear();
+		await a.controller.syncNow();
+		expect(request.mock.calls.every(([r]) => !r.body)).toBe(true);
+		expect(a.settings.lastSyncOutcome).toBe('success');
+	});
+
+	it('previews without changing settings or writing files and invalidates an approval after a filter change', async () => {
+		const remote = fakeNetdisk();
+		const a = device('desktop-device');
+		await a.controller.verifyConnection();
+		a.put('note.md', encode('initial'));
+		const before = structuredClone(a.settings);
+		request.mockClear();
+		const review = await a.controller.previewSync();
+		expect(review?.changes).toEqual([{ path: 'note.md', action: 'upload', size: 7 }]);
+		expect(a.settings).toEqual(before);
+		expect(remote.size).toBe(0);
+		expect(request.mock.calls.every(([r]) => !r.body)).toBe(true);
+		a.settings.excludedPatterns.push('never-used/**');
+		await a.controller.syncNow(review);
+		expect(a.settings.lastSyncErrors.join()).toContain('重新预览');
+		expect(remote.size).toBe(0);
+	});
+
+	it('syncs new and edited notes from a sender to a receiver but never sends receiver edits back', async () => {
+		const remote = fakeNetdisk();
+		const a = device('desktop-device'), b = device('mobile-device');
+		const path = '笔记.md';
+		a.settings.syncDirection = 'upload-only';
+		b.settings.syncDirection = 'download-only';
+		a.put(path, encode('initial'));
+		await a.controller.verifyConnection();
+		await a.controller.syncNow();
+		await b.controller.verifyConnection();
+		await b.controller.syncNow();
+		expect(b.read(path)).toBe('initial');
+		a.put(path, encode('from desktop'));
+		await a.controller.syncNow();
+		const before = structuredClone(b.settings);
+		const plan = await b.controller.previewSync();
+		expect(plan?.changes).toEqual([{ path, action: 'download', size: 12 }]);
+		expect(b.settings).toEqual(before);
+		await b.controller.syncNow(plan);
+		expect(b.read(path)).toBe('from desktop');
+		b.put(path, encode('from mobile'));
+		b.put('private-local.md', encode('stay here'));
+		a.put(path, encode('new original'));
+		await a.controller.syncNow();
+		request.mockClear();
+		await b.controller.syncNow();
+		expect(b.read(path)).toBe('from mobile');
+		expect(b.settings.lastSyncOutcome).toBe('partial');
+		expect(b.settings.lastSyncSummary).toContain('需核对');
+		expect(request.mock.calls.every(([r]) => !r.body)).toBe(true);
+		expect([...remote.keys()]).toEqual([`${root}/${path}`]);
+		expect(decode(remote.get(`${root}/${path}`)!.bytes)).toBe('new original');
+	});
+
+	it('keeps a version published by another device while upload parts were in flight', async () => {
+		let interrupt = false;
+		const remote = fakeNetdisk((files, path) => {
+			if (interrupt) files.set(path, { id: 500, bytes: encode('remote edit') });
+		});
+		const a = device('desktop-device');
+		await a.controller.verifyConnection();
+		a.put('note.md', encode('initial'));
+		await a.controller.syncNow();
+		const baseline = a.settings.syncBaseline['note.md'];
+		interrupt = true;
+		a.put('note.md', encode('local edit'));
+		await a.controller.syncNow();
+		expect(decode(remote.get(`${root}/note.md`)!.bytes)).toBe('remote edit');
+		expect(a.settings.lastSyncOutcome).toBe('partial');
+		expect(a.settings.syncBaseline['note.md']).toBe(baseline);
+		expect(a.read('note.md')).toBe('local edit');
+	});
+
 	it('syncs a note both ways, archives simultaneous edits and excludes private data', async () => {
 		const remote = fakeNetdisk();
 		const a = device('desktop-device');

@@ -3,6 +3,7 @@ import type { App } from 'obsidian';
 import { DEFAULT_SETTINGS } from '../src/settings';
 import { SyncStatus } from '../src/sync/sync-status';
 import { SyncCenterModal, type SyncCenterHost } from '../src/ui/sync-center-modal';
+import { SyncReviewModal } from '../src/ui/sync-review-modal';
 
 interface ElementView {
 	hidden?: boolean;
@@ -28,7 +29,12 @@ interface ButtonView {
 	onClick(action: () => void | Promise<void>): ButtonView;
 	click(): Promise<void>;
 }
-interface RowView { name: string; descEl: ElementView; buttons: ButtonView[] }
+interface RowView {
+	name: string; descEl: ElementView; buttons: ButtonView[];
+	search?: (value: string) => void;
+	select?: (value: string) => void;
+	check?: (value: boolean) => void;
+}
 const notices = vi.hoisted(() => [] as string[]);
 
 vi.mock('../src/auth/authorization-controller', () => ({
@@ -47,6 +53,7 @@ vi.mock('obsidian', () => {
 		addClass(_name: string) {}
 		toggle(show: boolean) { this.hidden = !show; }
 		hidden = false;
+		createSpan(options: { text: string }) { return this.createEl('span', options); }
 		createEl(tag: string, options: { text?: string } = {}) {
 			const child = new Element();
 			child.tag = tag; child.text = options.text ?? '';
@@ -63,6 +70,7 @@ vi.mock('obsidian', () => {
 			modalEl = new Element();
 			constructor(readonly app: App) {}
 			setTitle(_title: string) {}
+			close() {}
 		},
 		Setting: class {
 			settingEl = new Element();
@@ -71,9 +79,25 @@ vi.mock('obsidian', () => {
 			constructor(content: ElementView) { content.rows.push(this.row); }
 			setName(name: string) { this.row.name = name; return this; }
 			setDesc(text: string) { this.row.descEl.setText(text); return this; }
+			addDropdown(callback: (dropdown: object) => void) {
+				const control = { addOption: () => control, setValue: () => control,
+					onChange: (handler: RowView['select']) => { this.row.select = handler; return control; }, setDisabled: () => control };
+				callback(control); return this;
+			}
+			addSearch(callback: (search: object) => void) {
+				const control = { setPlaceholder: () => control,
+					onChange: (handler: RowView['search']) => { this.row.search = handler; return control; } };
+				callback(control); return this;
+			}
+			addToggle(callback: (toggle: object) => void) {
+				const control = { setValue: () => control,
+					onChange: (handler: RowView['check']) => { this.row.check = handler; return control; } };
+				callback(control); return this;
+			}
 			addButton(callback: (button: ButtonView) => void) {
 				let action: () => void | Promise<void> = () => undefined;
-				const button: ButtonView = {
+				const button: ButtonView & { setWarning(): ButtonView } = {
+					setWarning() { return this; },
 					text: '', disabled: false, buttonEl: { hidden: false },
 					setButtonText(text) { this.text = text; return this; },
 					setDisabled(disabled) { this.disabled = disabled; return this; },
@@ -122,6 +146,8 @@ function makeHarness() {
 		verifyBaiduNetdisk: vi.fn(async () => undefined),
 		testBaiduTransfer: vi.fn(async () => undefined),
 		previewSyncScope: vi.fn(),
+		previewSync: vi.fn(async () => undefined),
+		changeSyncDirection: vi.fn(async () => undefined),
 		manageSyncConflicts: vi.fn(async () => undefined),
 		restoreDeletedFile: vi.fn(async () => undefined),
 		setAutoSyncPaused: vi.fn(async (paused: boolean) => { host.settings.autoSyncPaused = paused; syncStatus.set(syncStatus.current); }),
@@ -146,7 +172,50 @@ function visibleText(content: ElementView): string {
 
 beforeEach(() => { notices.length = 0; });
 
+it('filters the display without changing the plan and requires a positive deletion acknowledgement', async () => {
+	const changes = [
+		...['A.md', 'B.md', 'C.md'].map((path) => ({ path, action: 'delete-local' as const })),
+		{ path: 'New.md', action: 'upload' as const, size: 5120 },
+	];
+	const modal = new SyncReviewModal({} as App, { changes, bulkDeletes: 3,
+		direction: 'two-way', snapshot: 'test' }, '/apps/test/notes');
+	modal.onOpen();
+	const content = modal.contentEl as unknown as ElementView;
+	const filters = content.rows.find((row) => row.search)!;
+	const toggle = content.rows.find((row) => row.check)!;
+	const confirm = content.rows.flatMap((row) => row.buttons).find((button) => button.text === '确认删除并同步')!;
+	expect(visibleText(content)).toContain('A.md');
+	expect(visibleText(content)).not.toContain('New.md');
+	await confirm.click();
+	expect(modal.accepted).toBe(false);
+	filters.select!('全部');
+	filters.search!('new');
+	expect(visibleText(content)).toContain('New.md · 5.0 KiB');
+	expect(visibleText(content)).not.toContain('A.md');
+	toggle.check!(true);
+	toggle.check!(false);
+	expect(confirm.disabled).toBe(true);
+	toggle.check!(true);
+	await confirm.click();
+	expect(modal.accepted).toBe(true);
+	expect(changes).toHaveLength(4);
+});
+
 describe('SyncCenterModal', () => {
+	it('offers a separate read-only comparison and prevents uploads from download-only devices', async () => {
+		const h = makeHarness();
+		h.host.settings.syncDirection = 'download-only';
+		h.modal.onOpen();
+		await h.button('预览同步').click();
+		expect(h.host.previewSync).toHaveBeenCalledOnce();
+		expect(h.host.syncNow).not.toHaveBeenCalled();
+		expect(h.button('测试传输').disabled).toBe(true);
+		expect(h.button('处理冲突').disabled).toBe(true);
+		expect(h.button('恢复文件').disabled).toBe(true);
+		expect(h.row('同步方向').descEl.text).toContain('不上传');
+		h.setRunning(true); h.syncStatus.set('正在传输');
+		expect(h.button('预览同步').disabled).toBe(true);
+	});
 	it('shows setup guidance and the pause button only when relevant', () => {
 		const h = makeHarness(); h.modal.onOpen();
 		const guide = h.content.children.find((element) => element.tag === 'p')!;

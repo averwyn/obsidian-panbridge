@@ -4,6 +4,7 @@ import type {
 } from './netdisk/conflict-record-store';
 import type { DeletionEventCache } from './netdisk/deletion-event-store';
 import type { LocalHashCache } from './sync/local-hash-cache';
+import type { SyncDirection } from './sync/sync-review';
 
 export interface BaiduSyncSettings {
 	apiKey: string;
@@ -18,6 +19,7 @@ export interface BaiduSyncSettings {
 	accountName: string;
 	accountId: string;
 	syncBaseline: Record<string, string>;
+	syncDirection: SyncDirection;
 	syncScope: string;
 	deletionScope: string;
 	deletionEventCache: DeletionEventCache;
@@ -58,6 +60,7 @@ export const DEFAULT_SETTINGS: BaiduSyncSettings = {
 	accountName: '',
 	accountId: '',
 	syncBaseline: {},
+	syncDirection: 'two-way',
 	syncScope: '',
 	deletionScope: '',
 	deletionEventCache: {},

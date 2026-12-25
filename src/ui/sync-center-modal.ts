@@ -3,10 +3,11 @@ import type BaiduSyncPlugin from '../main';
 import { ACCESS_TOKEN_SECRET_ID, REFRESH_TOKEN_SECRET_ID } from '../auth/authorization-controller';
 import { getSyncCenterGuide } from './sync-center-model';
 import { getAutoSyncPreset } from './auto-sync-preset';
+import { addDirectionControl } from './sync-direction';
 
 export type SyncCenterHost = Pick<BaiduSyncPlugin,
 	'settings' | 'syncStatus' | 'isSyncRunning' | 'syncNow' | 'connectBaiduNetdisk' |
-	'verifyBaiduNetdisk' | 'testBaiduTransfer' | 'previewSyncScope' |
+	'verifyBaiduNetdisk' | 'testBaiduTransfer' | 'previewSyncScope' | 'previewSync' | 'changeSyncDirection' |
 	'manageSyncConflicts' | 'restoreDeletedFile' | 'setAutoSyncPaused'>;
 
 export class SyncCenterModal extends Modal {
@@ -28,6 +29,7 @@ export class SyncCenterModal extends Modal {
 		status.settingEl.addClass('panbridge-current');
 		status.descEl.setAttribute('role', 'status');
 		const lastSuccess = this.contentEl.createEl('p', { cls: 'panbridge-hint' });
+		const refreshDirection = addDirectionControl(new Setting(this.contentEl), this.host);
 		const automatic = new Setting(this.contentEl).setName('自动同步');
 		let pause: ButtonComponent;
 		automatic.addButton((button) => {
@@ -35,6 +37,10 @@ export class SyncCenterModal extends Modal {
 				this.host.setAutoSyncPaused(!this.host.settings.autoSyncPaused), true));
 		});
 		const sync = new Setting(this.contentEl).setName('同步文件');
+		let preview: ButtonComponent;
+		sync.addButton((button) => {
+			preview = button.setButtonText('预览同步').onClick(() => this.perform(() => this.host.previewSync()));
+		});
 		let syncButton: ButtonComponent;
 		sync.addButton((button) => {
 			syncButton = button.setButtonText('立即同步').setCta().onClick(() => {
@@ -61,7 +67,6 @@ export class SyncCenterModal extends Modal {
 			transfer = button.setButtonText('测试传输').onClick(() =>
 				this.perform(() => this.host.testBaiduTransfer()));
 		});
-		help.setDesc('检查连接会准备网盘目录；测试传输会写入并读取一个隐藏测试文件。');
 		const recovery = new Setting(this.contentEl).setName('冲突与恢复');
 		let conflicts: ButtonComponent;
 		let restore: ButtonComponent;
@@ -98,7 +103,14 @@ export class SyncCenterModal extends Modal {
 				hasRefreshToken: readSecret(REFRESH_TOKEN_SECRET_ID),
 			});
 			const running = this.busy || this.host.isSyncRunning();
-			recovery.setDesc(running ? '当前任务结束前，仅可查看已缓存的冲突与删除记录。' : '');
+			const oneWay = settings.syncDirection !== 'two-way';
+			help.setDesc(settings.syncDirection === 'download-only'
+				? '仅下载需要已存在的网盘目录。检查连接不会新建目录，测试传输已停用。'
+				: '检查连接会准备网盘目录。测试传输会写入并读取一个隐藏测试文件。');
+			refreshDirection(running);
+			preview.setDisabled(running || !guidance.canSync);
+			recovery.setDesc(oneWay ? '处理冲突或恢复已删除文件前，请先切换到双向同步。'
+				: running ? '当前任务结束前，仅可查看已缓存的冲突与删除记录。' : '');
 			account.setDesc(`${settings.accountName || '账号待检查'} · ${this.app.vault.getName()}\n${settings.remoteRoot || '尚未填写网盘目录'}`);
 			guide.setText(guidance.message);
 			guide.hidden = guidance.step === 'ready';
@@ -122,9 +134,9 @@ export class SyncCenterModal extends Modal {
 				.setButtonText(running ? '请稍候…' : errors.length ? '重试同步' : '立即同步');
 			connect.setDisabled(running || !guidance.canAuthorize);
 			verify.setDisabled(running || !guidance.canVerify);
-			transfer.setDisabled(running || !guidance.canSync);
-			conflicts.setDisabled(this.busy || !guidance.canSync);
-			restore.setDisabled(this.busy || !guidance.canSync);
+			transfer.setDisabled(running || !guidance.canSync || settings.syncDirection === 'download-only');
+			conflicts.setDisabled(this.busy || !guidance.canSync || oneWay);
+			restore.setDisabled(this.busy || !guidance.canSync || oneWay);
 			result.setDesc(settings.lastSyncSummary || '尚未运行同步。');
 			if (previousAttempt !== settings.lastSyncAttemptAt) {
 				errorsOnly = errors.length > 0;

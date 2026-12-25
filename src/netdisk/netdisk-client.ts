@@ -104,10 +104,11 @@ export class BaiduNetdiskClient {
 		}
 	}
 
-	async listFiles(accessToken: string, remoteRoot: string): Promise<RemoteNetdiskFile[]> {
+	async listFiles(accessToken: string, remoteRoot: string, recursive = true): Promise<RemoteNetdiskFile[]> {
 		const root = normalizePath(remoteRoot);
 		const directories = [root];
 		const files: RemoteNetdiskFile[] = [];
+		const seen = new Set<string>();
 		while (directories.length > 0) {
 			const directory = directories.shift();
 			if (!directory) continue;
@@ -131,8 +132,10 @@ export class BaiduNetdiskClient {
 						name.includes('/') || name.includes('\\')) {
 						throw new BaiduNetdiskError(-1, 'Baidu returned an invalid directory entry.');
 					}
+					if (seen.has(path)) throw new BaiduNetdiskError(-1, 'The directory changed during listing.');
+					seen.add(path);
 					if (entry.isdir === 1) {
-						directories.push(path);
+						if (recursive) directories.push(path);
 						continue;
 					}
 					const md5 = readMd5(entry, 'md5');
@@ -166,6 +169,7 @@ export class BaiduNetdiskClient {
 		bytes: ArrayBuffer,
 		blockMd5s: string[],
 		blockSize = 4 * 1024 * 1024,
+		beforeCommit?: () => Promise<void>,
 	): Promise<{ fileId: string }> {
 		const expectedBlocks = Math.max(1, Math.ceil(bytes.byteLength / blockSize));
 		if (blockMd5s.length !== expectedBlocks || blockMd5s.some((hash) => !hash.trim())) {
@@ -219,6 +223,7 @@ export class BaiduNetdiskClient {
 			block_list: blockList,
 			rtype: '3',
 		});
+		await beforeCommit?.();
 		const created = await transferStage('create file', async () =>
 			requireSuccess(await this.request({
 				url: apiUrl(FILE_ENDPOINT, accessToken, { method: 'create' }),
@@ -285,7 +290,7 @@ export class BaiduNetdiskClient {
 		return url.toString();
 	}
 
-	private async directoryExists(accessToken: string, path: string): Promise<boolean> {
+	async directoryExists(accessToken: string, path: string): Promise<boolean> {
 		const response = await this.request({
 			url: apiUrl(FILE_ENDPOINT, accessToken, { method: 'list', dir: path, limit: '1' }),
 		});

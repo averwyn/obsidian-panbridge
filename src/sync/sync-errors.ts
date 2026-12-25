@@ -4,3 +4,10 @@ export class LocalFileChangedError extends Error {
 		this.name = 'LocalFileChangedError';
 	}
 }
+
+export class RemoteFileChangedError extends Error {
+	constructor() {
+		super('The remote file changed after it was scanned.');
+		this.name = 'RemoteFileChangedError';
+	}
+}

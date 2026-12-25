@@ -21,6 +21,8 @@ import {
 import { DeletedFileRestoreModal } from './ui/deleted-file-restore-modal';
 import { SyncCenterModal } from './ui/sync-center-modal';
 import { SyncScopeModal } from './ui/sync-scope-modal';
+import { SyncReviewModal } from './ui/sync-review-modal';
+import { directions, isDirection, type SyncDirection, type SyncReview } from './sync/sync-review';
 import { registerSyncEntryPoints } from './ui/sync-entry-points';
 import { BaiduSyncSettingTab } from './ui/settings-tab';
 import {
@@ -40,6 +42,7 @@ export default class BaiduSyncPlugin extends Plugin {
 	private configurationChanging = false;
 	private syncCenterModal: SyncCenterModal | null = null;
 	private syncScopeModal: SyncScopeModal | null = null;
+	private reviewModal: SyncReviewModal | null = null;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -85,10 +88,21 @@ export default class BaiduSyncPlugin extends Plugin {
 		// Source: https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines#Use+loadData+and+saveData
 		this.settings = Object.assign(
 			{},
-			DEFAULT_SETTINGS,
+			structuredClone(DEFAULT_SETTINGS),
 			(await this.loadData()) as Partial<BaiduSyncSettings>,
 		);
 		let shouldPersist = false;
+		if (!isDirection(this.settings.syncDirection)) {
+			this.settings.syncDirection = 'two-way';
+			this.settings.autoSyncPaused = true;
+			this.settings.deletePropagationEnabled = false;
+			this.settings.confirmedDeletionScope = '';
+			shouldPersist = true;
+		}
+		if (this.settings.syncDirection !== 'two-way') {
+			this.settings.deletePropagationEnabled = false;
+			this.settings.confirmedDeletionScope = '';
+		}
 		if (!isSafeDeletionIdentifier(this.settings.deviceId)) {
 			this.settings.deviceId = createSyncDeviceId();
 			shouldPersist = true;
@@ -169,7 +183,7 @@ export default class BaiduSyncPlugin extends Plugin {
 	}
 
 	isSyncRunning(): boolean {
-		return this.configurationChanging || this.netdiskController.isSyncing() ||
+		return Boolean(this.reviewModal) || this.configurationChanging || this.netdiskController.isSyncing() ||
 			Boolean(this.authorizationController?.isAuthorizing?.());
 	}
 
@@ -188,15 +202,57 @@ export default class BaiduSyncPlugin extends Plugin {
 		return this.netdiskController.testTransfer();
 	}
 
-	syncNow(): void {
+	async previewSync(): Promise<void> {
+		if (this.unloaded || this.isSyncRunning()) return;
+		const review = await this.netdiskController.previewSync();
+		if (!review || this.unloaded || this.isSyncRunning()) {
+			this.queueChangeSync();
+			return;
+		}
+		const modal = new SyncReviewModal(this.app, review, this.settings.remoteRoot);
+		this.reviewModal = modal;
+		modal.setCloseCallback(() => {
+			this.reviewModal = null;
+			this.syncStatus.set(this.syncStatus.current);
+			if (modal.accepted) this.syncNow(review);
+			else this.queueChangeSync();
+		}).open();
+		this.syncStatus.set(this.syncStatus.current);
+	}
+
+	syncNow(review?: SyncReview): void {
 		if (this.unloaded || this.isSyncRunning()) return;
 		this.changeTrigger?.cancel();
 		this.changeTracker.clear();
 		this.lastScheduledAttemptAt = Date.now();
-		void this.netdiskController.syncNow().finally(() => {
+		void this.netdiskController.syncNow(review).finally(() => {
 			this.syncStatus.set(this.syncStatus.current);
 			this.queueChangeSync();
 		});
+	}
+
+	async changeSyncDirection(direction: SyncDirection): Promise<void> {
+		if (this.unloaded || this.isSyncRunning() || !isDirection(direction)) throw new Error('当前无法切换同步方向。');
+		const previous = this.settings;
+		if (direction === previous.syncDirection) return;
+		this.configurationChanging = true;
+		this.settings = {
+			...previous, syncDirection: direction, autoSyncPaused: true,
+			deletePropagationEnabled: false, confirmedDeletionScope: '', lastSuccessfulSyncAt: 0,
+			lastSyncSummary: '', lastSyncDetails: [], lastSyncErrors: [], lastSyncOutcome: 'never',
+		};
+		try {
+			await this.saveSettings();
+			this.syncStatus.set(`已切换为${directions[direction]}。自动同步已暂停，传播删除已关闭，请先预览。`);
+		} catch (error) {
+			this.settings = previous;
+			this.changeTracker.changed('');
+			throw error;
+		} finally {
+			this.configurationChanging = false;
+			this.syncStatus.set(this.syncStatus.current);
+			this.queueChangeSync();
+		}
 	}
 
 	async setAutoSyncPaused(paused: boolean): Promise<void> {
@@ -252,7 +308,7 @@ export default class BaiduSyncPlugin extends Plugin {
 	}
 
 	private accountOperationsAvailable(): boolean {
-		if (this.configurationChanging || this.authorizationController?.isAuthorizing?.()) {
+		if (this.reviewModal || this.configurationChanging || this.authorizationController?.isAuthorizing?.()) {
 			new Notice('请等待账号连接或目录切换完成后再操作。');
 			return false;
 		}
@@ -261,6 +317,7 @@ export default class BaiduSyncPlugin extends Plugin {
 
 	onunload(): void {
 		this.unloaded = true;
+		this.reviewModal?.close();
 		this.syncCenterModal?.close();
 		this.syncScopeModal?.close();
 		this.changeTrigger.cancel();

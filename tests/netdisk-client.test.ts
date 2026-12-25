@@ -7,6 +7,14 @@ import {
 } from '../src/netdisk/netdisk-client';
 
 describe('BaiduNetdiskClient', () => {
+	it('rejects overlapping pages instead of interpreting a changing directory as a complete snapshot', async () => {
+		const root = '/apps/test/notes';
+		const page = Array.from({ length: 1000 }, (_, i) => ({ path: root + '/' + i, isdir: 0, fs_id: i + 1, size: 1 }));
+		const client = new BaiduNetdiskClient(async ({ url }) => ({ errno: 0,
+			list: new URL(url).searchParams.get('start') === '0' ? page : [page[999]] }));
+		await expect(client.listFiles('token', root)).rejects.toThrow(/directory changed/);
+	});
+
 	it.each([
 		'http://d.pcs.baidu.com/file', 'https://pcs.baidu.com.invalid/file',
 		'https://download.invalid/file', 'https://user@d.pcs.baidu.com/file',

@@ -11,6 +11,7 @@ import type BaiduSyncPlugin from '../main';
 import { matchesAuthorizedApp } from '../auth/app-binding';
 import { RemoteFolderModal } from './remote-folder-modal';
 import { applyAutoSyncPreset, getAutoSyncPreset } from './auto-sync-preset';
+import { addDirectionControl } from './sync-direction';
 
 const RESTORE_DELETED_DESCRIPTION =
 	'使用最近一次同步缓存选择一个恢复，仅下载所选文件。同步期间可只读查看；首次建立缓存需要联网。';
@@ -19,7 +20,7 @@ const MANAGE_CONFLICTS_DESCRIPTION =
 const SYNC_NOTICE_DESCRIPTION =
 	'在右上角持续显示同步开始、进度、完成和失败通知。关闭后插件将在后台安静运行。';
 const DELETE_PROPAGATION_DESCRIPTION =
-	'启用前先升级所有设备。首次启用或更换账号、远端目录后的第一轮同步只确认安全范围，不执行删除；网盘原文件始终保留。';
+	'仅双向同步可用。首次启用或更换账号、目录、排除规则后的第一轮只确认范围。批量删除需在预览中确认，网盘保留原文件。';
 const SYNC_CENTER_DESCRIPTION =
 	'同步会将所选文件的路径和原文传到百度网盘，插件不提供端到端加密。首次同步前请备份并查看本地范围。';
 const APP_KEY_DESCRIPTION =
@@ -33,6 +34,8 @@ export class BaiduSyncSettingTab extends PluginSettingTab {
 	private stopStatusListening: (() => void) | null = null;
 	private presetDropdown: DropdownComponent | null = null;
 	private pauseToggle: ToggleComponent | null = null;
+	private deleteToggle: ToggleComponent | null = null;
+	private refreshDirection: (() => void) | null = null;
 	private remoteFolderModal: RemoteFolderModal | null = null;
 
 	constructor(
@@ -48,6 +51,8 @@ export class BaiduSyncSettingTab extends PluginSettingTab {
 		this.stopStatusUpdates();
 		this.presetDropdown = null;
 		this.pauseToggle = null;
+		this.deleteToggle = null;
+		this.refreshDirection = null;
 		super.hide();
 	}
 
@@ -99,6 +104,10 @@ export class BaiduSyncSettingTab extends PluginSettingTab {
 				render: (setting: Setting) => this.addVerifyButton(setting),
 			},
 			this.headingDefinition('同步操作'),
+			{
+				name: '同步方向',
+				render: (setting: Setting) => { this.refreshDirection = addDirectionControl(setting, this.plugin); },
+			},
 			{
 				name: '测试上传和下载',
 				desc: '在远端目录写入并读取一个隐藏测试文件，不会修改仓库笔记。',
@@ -239,6 +248,7 @@ export class BaiduSyncSettingTab extends PluginSettingTab {
 			);
 
 		this.addHeading('同步操作');
+		this.refreshDirection = addDirectionControl(new Setting(this.containerEl), this.plugin);
 
 		new Setting(this.containerEl)
 			.setName('测试上传和下载')
@@ -247,12 +257,7 @@ export class BaiduSyncSettingTab extends PluginSettingTab {
 				button.setButtonText('运行传输测试').onClick(() => this.plugin.testBaiduTransfer()),
 			);
 
-		new Setting(this.containerEl)
-			.setName('手动同步')
-			.setDesc(this.syncDescription())
-			.addButton((button) =>
-				button.setButtonText('立即同步').setCta().onClick(() => this.plugin.syncNow()),
-			);
+		this.addSyncButton(new Setting(this.containerEl).setName('手动同步').setDesc(this.syncDescription()));
 
 		this.addRestoreDeletedButton(
 			new Setting(this.containerEl)
@@ -308,16 +313,9 @@ export class BaiduSyncSettingTab extends PluginSettingTab {
 
 		this.addHeading('同步范围');
 
-		new Setting(this.containerEl)
+		this.addExclusionPatterns(new Setting(this.containerEl)
 			.setName('排除规则')
-			.setDesc('每行一条，例如 private/**、*.zip。')
-			.addTextArea((text) => text
-				.setPlaceholder('private/**\n*.zip')
-				.setValue(this.plugin.settings.excludedPatterns.join('\n'))
-				.onChange(async (value) => {
-					this.plugin.settings.excludedPatterns = parseExcludedPatterns(value);
-					await this.plugin.saveSettings();
-				}));
+			.setDesc('每行一条，例如 private/**、*.zip。'));
 
 		new Setting(this.containerEl)
 			.setName('设备名称')
@@ -355,11 +353,15 @@ export class BaiduSyncSettingTab extends PluginSettingTab {
 	}
 
 	private addDeletionToggle(setting: Setting): void {
-		setting.addToggle((toggle) => toggle.setValue(this.plugin.settings.deletePropagationEnabled)
+		setting.addToggle((toggle) => {
+			this.deleteToggle = toggle;
+			toggle.setValue(this.plugin.settings.deletePropagationEnabled)
+			.setDisabled(this.plugin.settings.syncDirection !== 'two-way')
 			.onChange(async (enabled) => {
 				const settings = this.plugin.settings;
 				const previous = settings.deletePropagationEnabled;
-				if (this.plugin.isSyncRunning()) {
+				const oldScope = settings.confirmedDeletionScope;
+				if (this.plugin.isSyncRunning() || settings.syncDirection !== 'two-way') {
 					toggle.setValue(previous);
 					new Notice('请等待当前任务完成后再更改删除设置。');
 					return;
@@ -369,10 +371,12 @@ export class BaiduSyncSettingTab extends PluginSettingTab {
 				try { await this.plugin.saveSettings(); }
 				catch {
 					settings.deletePropagationEnabled = previous;
+					settings.confirmedDeletionScope = oldScope;
 					toggle.setValue(previous);
 					new Notice('删除设置未保存，请重试。');
 				}
-			}));
+			});
+		});
 	}
 
 	private addPauseToggle(setting: Setting): void {
@@ -462,6 +466,7 @@ export class BaiduSyncSettingTab extends PluginSettingTab {
 	}
 
 	private addSyncButton(setting: Setting): void {
+		setting.addButton((button) => button.setButtonText('预览同步').onClick(() => this.plugin.previewSync()));
 		setting.addButton((button) =>
 			button.setButtonText('立即同步').setCta().onClick(() => this.plugin.syncNow()),
 		);
@@ -490,6 +495,9 @@ export class BaiduSyncSettingTab extends PluginSettingTab {
 		this.stopStatusListening = this.plugin.syncStatus.subscribe((status) => {
 			description.setText(status);
 			this.pauseToggle?.setValue(this.plugin.settings.autoSyncPaused);
+			this.refreshDirection?.();
+			this.deleteToggle?.setValue(this.plugin.settings.deletePropagationEnabled)
+				.setDisabled(this.plugin.settings.syncDirection !== 'two-way' || this.plugin.isSyncRunning());
 		});
 	}
 
@@ -503,7 +511,13 @@ export class BaiduSyncSettingTab extends PluginSettingTab {
 			.setPlaceholder('private/**\n*.zip')
 			.setValue(this.plugin.settings.excludedPatterns.join('\n'))
 			.onChange(async (value) => {
+				if (this.plugin.isSyncRunning()) {
+					text.setValue(this.plugin.settings.excludedPatterns.join('\n'));
+					new Notice('请在同步或预览结束后再修改排除规则。');
+					return;
+				}
 				this.plugin.settings.excludedPatterns = parseExcludedPatterns(value);
+				this.plugin.settings.confirmedDeletionScope = '';
 				await this.plugin.saveSettings();
 			}));
 	}

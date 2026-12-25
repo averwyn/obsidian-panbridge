@@ -40,6 +40,7 @@ vi.mock('obsidian', () => {
 			addToggle(callback: (control: object) => void) {
 				const toggle: NonNullable<typeof this.row.toggle> = { value: false };
 				const control = {
+					setDisabled: () => control,
 					setValue: (value: boolean) => { toggle.value = value; return control; },
 					onChange: (change: (value: boolean) => Promise<void>) => { toggle.change = change; return control; },
 				};
@@ -58,6 +59,7 @@ vi.mock('obsidian', () => {
 			addDropdown(callback: (control: object) => void) {
 				const dropdown: NonNullable<typeof this.row.dropdown> = { value: '' };
 				const control = {
+					setDisabled: () => control,
 					addOption: () => control,
 					setValue: (value: string) => { dropdown.value = value; return control; },
 					onChange: (change: (value: string) => Promise<void>) => { dropdown.change = change; return control; },
@@ -73,6 +75,8 @@ function harness() {
 	const plugin = {
 		settings: { ...DEFAULT_SETTINGS }, saveSettings: vi.fn(async () => undefined),
 		openSyncCenter: vi.fn(),
+		changeSyncDirection: vi.fn(async () => undefined),
+		previewSync: vi.fn(),
 		isSyncRunning: () => false,
 		syncStatus: new SyncStatus('尚未同步'),
 		register: (cleanup: () => void) => { unload.push(cleanup); },
@@ -81,6 +85,21 @@ function harness() {
 }
 
 beforeEach(() => { captured.rows.length = 0; });
+
+it.each(['legacy', 'declarative'])('exposes the direction and the online preview in %s settings', async (path) => {
+	const { tab, plugin } = harness();
+	if (path === 'legacy') tab.display();
+	else for (const definition of tab.getSettingDefinitions()) {
+		definition.render?.(new Setting({} as HTMLElement).setName(definition.name));
+	}
+	const direction = captured.rows.find((row) => row.name === '同步方向')?.dropdown;
+	expect(direction?.value).toBe('two-way');
+	await direction?.change?.('download-only');
+	expect(plugin.changeSyncDirection).toHaveBeenCalledWith('download-only');
+	const preview = captured.rows.find((row) => row.name === '手动同步')?.buttons.find((b) => b.text === '预览同步');
+	preview?.click?.();
+	expect(plugin.previewSync).toHaveBeenCalledOnce();
+});
 
 describe('settings tab sync controls', () => {
 	it.each(['legacy', 'declarative'])('resets previous delete permission when the %s toggle is enabled', async (path) => {

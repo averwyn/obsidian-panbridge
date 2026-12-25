@@ -2,6 +2,11 @@ import type BaiduSyncPlugin from './main';
 
 export function registerCommands(plugin: BaiduSyncPlugin): void {
 	plugin.addCommand({
+		id: 'preview-sync',
+		name: '预览同步',
+		callback: () => plugin.previewSync(),
+	});
+	plugin.addCommand({
 		id: 'open-sync-center',
 		name: '打开同步中心',
 		callback: () => plugin.openSyncCenter(),

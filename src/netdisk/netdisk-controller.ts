@@ -12,7 +12,9 @@ import {
 	invokeBinaryAppendWithOptions,
 	StreamedDownloadProcessingError,
 } from '../sync/binary-append';
-import { createMd5Accumulator, md5ArrayBuffer, md5Blocks } from '../sync/content-hash';
+import { createMd5Accumulator, md5ArrayBuffer } from '../sync/content-hash';
+import { createSyncUpload } from './sync-upload';
+import { directions, type SyncReview } from '../sync/sync-review';
 import {
 	isSyncMetadataPath,
 	type DeletionEvent,
@@ -168,12 +170,17 @@ export class NetdiskController {
 			const root = normalizeRemoteRoot(settings.remoteRoot);
 			const accessToken = await this.tokenManager.getAccessToken();
 			const user = await this.client.getUserInfo(accessToken);
-			await this.client.ensureDirectory(accessToken, root);
+			if (settings.syncDirection === 'download-only') {
+				if (!await this.client.directoryExists(accessToken, root)) {
+					throw new SyncConfigurationError('仅下载不会创建目录，请先核对网盘路径或从其他设备上传。');
+				}
+			} else await this.client.ensureDirectory(accessToken, root);
 			settings.accountName = user.displayName;
 			settings.accountId = user.userId;
 			bindSyncContext(settings);
 			await this.saveSettings();
-			status = '连接检查成功，网盘同步目录已就绪。请继续“测试传输”。';
+			status = settings.syncDirection === 'download-only'
+				? '连接检查成功，可以预览同步。' : '连接检查成功，网盘同步目录已就绪。请继续“测试传输”。';
 			new Notice(status);
 		} catch (error) {
 			console.error('PanBridge connection verification failed', safeError(error));
@@ -187,6 +194,10 @@ export class NetdiskController {
 	}
 
 	async testTransfer(): Promise<void> {
+		if (this.getSettings().syncDirection === 'download-only') {
+			new Notice('仅下载模式不会写入网盘。请用“预览同步”检查目录。');
+			return;
+		}
 		if (this.syncing) {
 			new Notice('百度网盘任务正在运行，请稍候再测试传输。');
 			return;
@@ -250,6 +261,7 @@ export class NetdiskController {
 	}
 
 	async restoreDeletedPath(path: string): Promise<boolean> {
+		if (!this.canResolve()) return false;
 		if (this.syncing) {
 			new Notice('同步正在运行，请稍后再恢复文件。');
 			return false;
@@ -275,6 +287,7 @@ export class NetdiskController {
 		conflictId: string,
 		action: ConflictAction,
 	): Promise<boolean> {
+		if (!this.canResolve()) return false;
 		if (this.syncing) {
 			new Notice('同步正在运行，请稍后再处理冲突。');
 			return false;
@@ -303,7 +316,171 @@ export class NetdiskController {
 		}
 	}
 
-	async syncNow(): Promise<void> {
+	private canResolve(): boolean {
+		if ((this.getSettings().syncDirection ?? 'two-way') === 'two-way') return true;
+		new Notice('单向同步保留两端文件。请先切换到双向同步再处理冲突或恢复文件。');
+		return false;
+	}
+
+	async previewSync(): Promise<SyncReview | undefined> {
+		if (this.syncing) return;
+		this.syncing = true;
+		let status = '正在比较本地和网盘文件…';
+		this.setSyncStatus(status);
+		try {
+			const current = this.getSettings();
+			if (!current.accountId) throw new SyncConfigurationError('请先检查连接，再预览同步。');
+			const root = normalizeRemoteRoot(current.remoteRoot);
+			const token = await this.tokenManager.getAccessToken();
+			// Metadata stores prune their caches while listing. Keep all such changes private to the preview.
+			const settings = {
+				...current, localHashCache: {}, syncBaseline: { ...current.syncBaseline },
+				deletionEventCache: { ...current.deletionEventCache },
+				deletionEventCursor: { ...current.deletionEventCursor },
+				conflictRecordCache: { ...current.conflictRecordCache },
+				conflictBlobCache: { ...current.conflictBlobCache },
+				conflictResolutionCursor: { ...current.conflictResolutionCursor },
+			};
+			const { engine } = this.prepareEngine(settings, token, root, true);
+			const plan = await engine.preview();
+			status = `已预览 ${plan.changes.length} 个文件，未执行同步。`;
+			return plan;
+		} catch (error) {
+			status = error instanceof SyncConfigurationError ? error.message :
+				error instanceof LocalFileChangedError ? '扫描期间文件已变化，请重新预览。' :
+					'无法预览，请检查网盘目录、网络和授权。未执行同步。';
+			new Notice(status);
+			return;
+		} finally {
+			this.syncing = false;
+			this.setSyncStatus(status);
+		}
+	}
+
+	private prepareEngine(settings: BaiduSyncSettings, accessToken: string, remoteRoot: string, deepScan: boolean) {
+		const direction = settings.syncDirection ?? 'two-way';
+		const patterns = [...(settings.excludedPatterns ?? [])];
+		const deletionScope = this.deletionController.prepareScope(
+			remoteRoot,
+			settings,
+		);
+
+		const deletionScopeConfirmationPending =
+			direction === 'two-way' && settings.deletePropagationEnabled &&
+			settings.confirmedDeletionScope !== deletionScope;
+		if (deletionScopeConfirmationPending) {
+			this.updateSyncStatus(
+				'正在确认传播删除范围；本次同步不会删除本地文件。',
+			);
+		}
+
+		let remoteFilesPromise: ReturnType<BaiduNetdiskClient['listFiles']> | null = null;
+		const getRemoteFiles = () => {
+			if (!remoteFilesPromise) this.updateSyncStatus('正在读取百度网盘文件列表…');
+			remoteFilesPromise ??= this.client.listFiles(accessToken, remoteRoot);
+			return remoteFilesPromise;
+		};
+		const deletionEventStore = this.deletionController.createEventStore(
+			accessToken,
+			remoteRoot,
+			settings,
+		);
+		const conflictRegistry = this.conflictController.createRegistry(
+			accessToken,
+			remoteRoot,
+			deletionScope,
+			getRemoteFiles,
+			settings,
+		);
+		const upload = createSyncUpload(this.client, accessToken, remoteRoot, direction === 'two-way');
+		if (deepScan) settings.localHashCache = {};
+		const engine = new SyncEngine({
+			direction,
+			reviewContext: JSON.stringify([deletionScope, settings.deviceId, this.app.vault.configDir,
+				patterns, settings.deletePropagationEnabled, settings.confirmedDeletionScope]),
+			baseline: settings.syncBaseline,
+			conflictResolutionCursor: settings.conflictResolutionCursor,
+			deletionEventCursor: settings.deletionEventCursor,
+			deletionPropagation: {
+				enabled: direction === 'two-way' && settings.deletePropagationEnabled && !deletionScopeConfirmationPending,
+				scopeConfirmationPending: deletionScopeConfirmationPending,
+				deviceId: settings.deviceId,
+			},
+			maxDownloadBytes: Platform.isMobile ? MOBILE_DOWNLOAD_MAX_BYTES : undefined,
+			conflictPath: (path) => makeConflictPath(path, settings.deviceName, new Date()),
+			conflicts: conflictRegistry,
+			local: {
+				list: async () => {
+					const entries = [];
+					const seen = new Set<string>();
+					for (const file of this.app.vault.getFiles()) {
+						if (!shouldSyncPath(file.path, this.app.vault.configDir, patterns)) continue;
+						seen.add(file.path);
+						const { hash, size } = await getVaultFileHash(
+							this.app.vault, file, settings.localHashCache,
+						);
+						entries.push({ path: file.path, hash, size });
+					}
+					for (const path of Object.keys(settings.localHashCache)) {
+						if (!seen.has(path)) delete settings.localHashCache[path];
+					}
+					return entries;
+				},
+				read: async (path) => {
+					const file = this.app.vault.getAbstractFileByPath(path);
+					if (!(file instanceof TFile)) throw new Error('Local sync file is missing.');
+					return this.app.vault.readBinary(file);
+				},
+				write: (path, bytes, expectedHash) =>
+					this.writeVaultFile(path, bytes, expectedHash),
+				remove: (path, expectedHash) => this.removeVaultFile(path, expectedHash),
+				stageChunks: (chunks, targetPath, totalSize) =>
+					this.stageVaultChunks(chunks, targetPath, totalSize),
+			},
+			remote: {
+				list: async () => {
+					return (await getRemoteFiles()).map((file) => ({
+						path: file.path.slice(remoteRoot.length + 1),
+						hash: file.md5,
+						size: file.size,
+						fileId: file.fileId,
+					}))
+						.filter((file) =>
+							!isSyncMetadataPath(file.path) &&
+							shouldSyncPath(
+								file.path,
+								this.app.vault.configDir,
+								patterns,
+							));
+				},
+				listDeletionEvents: async () =>
+					(await deletionEventStore.list(await getRemoteFiles()))
+						.filter((event) =>
+							shouldSyncPath(
+								event.path,
+								this.app.vault.configDir,
+								patterns,
+							)),
+				recordDeletionEvent: (event: DeletionEvent) =>
+					withExpectedVaultFile(
+						this.app.vault, settings.localHashCache, event.path, null,
+						() => deletionEventStore.append(event),
+					),
+				upload: async (path, bytes, _hash, expected) => {
+					this.updateSyncStatus(`正在上传 ${path}…`);
+					await upload(path, bytes, expected);
+				},
+				download: (fileId) => {
+					this.updateSyncStatus('正在下载文件…');
+					return this.client.downloadFile(accessToken, fileId);
+				},
+				downloadChunks: (fileId, size) => this.client.downloadFileChunks(accessToken, fileId, size),
+			},
+		});
+		return { engine, deletionScope, deletionScopeConfirmationPending };
+	}
+
+	async syncNow(review?: SyncReview): Promise<void> {
 		if (this.syncing) {
 			this.setSyncStatus('同步正在运行，请稍候。');
 			this.syncNotifier.show('百度网盘同步正在运行，请稍候。');
@@ -319,120 +496,10 @@ export class NetdiskController {
 			if (!settings.accountId) throw new SyncConfigurationError('请先检查连接，确认当前百度账号后再同步。');
 			const remoteRoot = normalizeRemoteRoot(settings.remoteRoot);
 			const accessToken = await this.tokenManager.getAccessToken();
-			const deletionScope = this.deletionController.prepareScope(
-				remoteRoot,
-				settings,
-			);
+			const { engine, deletionScope, deletionScopeConfirmationPending } =
+				this.prepareEngine(settings, accessToken, remoteRoot, Boolean(review));
 			previousSuccessAt = settings.lastSuccessfulSyncAt;
-			const deletionScopeConfirmationPending =
-				settings.deletePropagationEnabled &&
-				settings.confirmedDeletionScope !== deletionScope;
-			if (deletionScopeConfirmationPending) {
-				this.updateSyncStatus(
-					'正在确认传播删除范围；本次同步不会删除本地文件。',
-				);
-			}
-			await this.client.ensureDirectory(accessToken, remoteRoot);
-			let remoteFilesPromise: ReturnType<BaiduNetdiskClient['listFiles']> | null = null;
-			const getRemoteFiles = () => {
-				this.updateSyncStatus('正在读取百度网盘文件列表…');
-				remoteFilesPromise ??= this.client.listFiles(accessToken, remoteRoot);
-				return remoteFilesPromise;
-			};
-			const deletionEventStore = this.deletionController.createEventStore(
-				accessToken,
-				remoteRoot,
-				settings,
-			);
-			const conflictRegistry = this.conflictController.createRegistry(
-				accessToken,
-				remoteRoot,
-				deletionScope,
-				getRemoteFiles,
-			);
-			const engine = new SyncEngine({
-				baseline: settings.syncBaseline,
-				conflictResolutionCursor: settings.conflictResolutionCursor,
-				deletionEventCursor: settings.deletionEventCursor,
-				deletionPropagation: {
-					enabled: settings.deletePropagationEnabled && !deletionScopeConfirmationPending,
-					scopeConfirmationPending: deletionScopeConfirmationPending,
-					deviceId: settings.deviceId,
-				},
-				maxDownloadBytes: Platform.isMobile ? MOBILE_DOWNLOAD_MAX_BYTES : undefined,
-				conflictPath: (path) => makeConflictPath(path, settings.deviceName, new Date()),
-				conflicts: conflictRegistry,
-				local: {
-					list: async () => {
-						const entries = [];
-						const seen = new Set<string>();
-						for (const file of this.app.vault.getFiles()) {
-							if (!shouldSyncPath(file.path, this.app.vault.configDir, settings.excludedPatterns)) continue;
-							seen.add(file.path);
-							const { hash, size } = await getVaultFileHash(
-								this.app.vault, file, settings.localHashCache,
-							);
-							entries.push({ path: file.path, hash, size });
-						}
-						for (const path of Object.keys(settings.localHashCache)) {
-							if (!seen.has(path)) delete settings.localHashCache[path];
-						}
-						return entries;
-					},
-					read: async (path) => {
-						const file = this.app.vault.getAbstractFileByPath(path);
-						if (!(file instanceof TFile)) throw new Error('Local sync file is missing.');
-						return this.app.vault.readBinary(file);
-					},
-					write: (path, bytes, expectedHash) =>
-						this.writeVaultFile(path, bytes, expectedHash),
-					remove: (path, expectedHash) => this.removeVaultFile(path, expectedHash),
-					stageChunks: (chunks, targetPath, totalSize) =>
-						this.stageVaultChunks(chunks, targetPath, totalSize),
-				},
-				remote: {
-					list: async () => {
-						return (await getRemoteFiles()).map((file) => ({
-							path: file.path.slice(remoteRoot.length + 1),
-							hash: file.md5,
-							size: file.size,
-							fileId: file.fileId,
-						}))
-							.filter((file) =>
-								!isSyncMetadataPath(file.path) &&
-								shouldSyncPath(
-									file.path,
-									this.app.vault.configDir,
-									settings.excludedPatterns,
-								));
-					},
-					listDeletionEvents: async () =>
-						(await deletionEventStore.list(await getRemoteFiles()))
-							.filter((event) =>
-								shouldSyncPath(
-									event.path,
-									this.app.vault.configDir,
-									settings.excludedPatterns,
-								)),
-					recordDeletionEvent: (event: DeletionEvent) =>
-						withExpectedVaultFile(
-							this.app.vault, settings.localHashCache, event.path, null,
-							() => deletionEventStore.append(event),
-						),
-					upload: async (path, bytes, md5) => {
-						this.updateSyncStatus(`正在上传 ${path}…`);
-						const remotePath = `${remoteRoot}/${path}`;
-						await this.client.ensureDirectory(accessToken, parentPath(remotePath));
-						await this.client.uploadFile(accessToken, remotePath, bytes, md5Blocks(bytes));
-					},
-					download: (fileId) => {
-						this.updateSyncStatus('正在下载文件…');
-						return this.client.downloadFile(accessToken, fileId);
-					},
-					downloadChunks: (fileId, size) => this.client.downloadFileChunks(accessToken, fileId, size),
-				},
-			});
-			const summary = await engine.run();
+			const summary = await engine.run(review);
 			const result = describeSyncResult(summary);
 			settings.lastSyncAt = Date.now();
 			settings.lastSyncAttemptAt = settings.lastSyncAt;
@@ -447,6 +514,7 @@ export class NetdiskController {
 				? confirmed ? formatDeletionScopeConfirmationZh(summary.pendingDeletes) : '同步有失败项，尚未确认传播删除范围。'
 				: '';
 			settings.lastSyncSummary = [
+				settings.syncDirection && settings.syncDirection !== 'two-way' ? directions[settings.syncDirection] : '',
 				formatSyncSummaryZh(summary),
 				scopeConfirmation,
 			].filter(Boolean).join(' ');
@@ -467,7 +535,11 @@ export class NetdiskController {
 			settings.lastSyncAttemptAt = Date.now();
 			settings.lastSyncOutcome = 'failed';
 			settings.lastSuccessfulSyncAt = previousSuccessAt;
-			settings.lastSyncSummary = '同步未完成。';
+			if (error instanceof SyncConfigurationError) finalStatus = error.message;
+			if (error instanceof BaiduNetdiskError && error.errno === -9) {
+				finalStatus = '找不到网盘目录，请在同步中心检查连接并核对路径。';
+			}
+			settings.lastSyncSummary = finalStatus;
 			settings.lastSyncDetails = [error instanceof SyncConfigurationError ? error.message : error instanceof LocalFileChangedError
 				? '扫描期间本地文件已变化；本次同步已停止，请重试。'
 				: '同步已停止。请检查网络连接和授权状态后重试。'];
@@ -477,7 +549,7 @@ export class NetdiskController {
 			} catch (saveError) {
 				console.error('PanBridge failure details could not be saved', safeError(saveError));
 			}
-			this.syncNotifier.finish('百度网盘同步已停止；网盘原文件不会被删除。');
+			this.syncNotifier.finish(finalStatus);
 		} finally {
 			this.syncing = false;
 			this.setSyncStatus(finalStatus);

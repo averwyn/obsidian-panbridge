@@ -3,6 +3,9 @@ import type { SyncSummary } from './sync-engine';
 type SummaryCounters = Omit<SyncSummary, 'details'>;
 
 export function formatSyncSummaryZh(summary: SummaryCounters): string {
+	if (summary.protected || summary.ignored) {
+		return `上传 ${summary.uploaded}，下载 ${summary.downloaded}，按方向跳过 ${summary.ignored ?? 0}，需核对 ${summary.protected ?? 0}，过大 ${summary.skippedTooLarge}，失败 ${summary.failed}。`;
+	}
 	return `上传 ${summary.uploaded}，下载 ${summary.downloaded}，删除 ${summary.deleted}，待确认删除 ${summary.pendingDeletes}，冲突 ${summary.conflicts}，过大 ${summary.skippedTooLarge}，失败 ${summary.failed}。`;
 }
 
@@ -13,6 +16,9 @@ export function formatDeletionScopeConfirmationZh(pendingDeletes: number): strin
 }
 
 export function formatSyncDetailZh(detail: string): string {
+	if (detail.startsWith('protected ')) return `两端版本不同或有冲突记录，已保留两边：${detail.slice(10)}`;
+	if (detail.startsWith('skip-unknown ')) return `网盘未提供内容摘要，未覆盖同名文件：${detail.slice(13)}`;
+	if (detail.startsWith('ignored ')) return `按同步方向跳过或保留删除记录：${detail.slice(8)}`;
 	if (detail.startsWith('upload ')) return `已上传 ${detail.slice(7)}`;
 	if (detail.startsWith('download ')) return `已下载 ${detail.slice(9)}`;
 	if (detail.startsWith('conflict ')) return `发现冲突 ${detail.slice(9)}`;
@@ -28,6 +34,8 @@ export function formatSyncDetailZh(detail: string): string {
 		return `复用本地文件 ${detail.slice(18, -20)}（百度不支持分段校验）`;
 	}
 	const changed = /^failed \S+ (.+) \(LocalFileChangedError\)$/u.exec(detail);
+	const remoteChanged = /^failed \S+ (.+) \(RemoteFileChangedError\)$/u.exec(detail);
+	if (remoteChanged) return `网盘文件已变化，已停止提交 ${remoteChanged[1]}。请重新预览同步。`;
 	if (changed) return `本地文件已变化，本次未覆盖或删除 ${changed[1]}；请再次同步以重新比较。`;
 	const invalid = /^failed \S+ (.+) \(DownloadIntegrityError\)$/u.exec(detail);
 	if (invalid) return `下载校验未通过，已保留本地文件 ${invalid[1]}；请再次同步以重新获取。`;

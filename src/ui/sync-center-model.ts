@@ -30,7 +30,7 @@ export function getSyncCenterGuide(settings: GuideSettings, auth: SyncCenterAuth
 		message = '第 3 步：选择“检查连接”，确认账号并准备上方网盘目录。';
 	} else if (!settings.lastSyncAt) {
 		step = 'first-sync';
-		message = '第 4 步：查看本地范围并确认网盘目录，备份后运行首次同步。手动同步稳定后，再到设置中选择自动同步模式。';
+		message = '第 4 步：先备份，查看本地范围并确认网盘目录。选择同步方向，预览同步后再执行。';
 	} else {
 		step = 'ready';
 		message = '可以开始同步。遇到冲突或误删时，使用下方的“处理冲突”或“恢复文件”。授权有效性将在联网时检查，过期令牌会尝试自动刷新。';
