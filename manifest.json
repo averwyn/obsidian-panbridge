@@ -1,9 +1,9 @@
 {
 	"id": "panbridge",
 	"name": "PanBridge for Baidu Netdisk",
-	"version": "0.7.2",
+	"version": "0.7.3",
 	"minAppVersion": "1.12.3",
-	"description": "Sync notes and attachments with your own Baidu Netdisk app. Resolve conflicts across devices and recover deleted files.",
+	"description": "用百度网盘在多台设备间双向同步笔记和附件，保留冲突版本，恢复误删文件。需自备百度网盘开发者应用，无需 WebDAV.",
 	"author": "averwyn",
 	"authorUrl": "https://github.com/averwyn",
 	"isDesktopOnly": false

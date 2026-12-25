@@ -1,12 +1,12 @@
-# PanBridge for Baidu Netdisk
+# PanBridge 百度网盘同步使用指南
 
 用自己的百度网盘空间，在电脑、手机和平板之间双向同步 Obsidian 笔记与附件。两台设备改了同一篇笔记时，可以在任一设备选择版本、保留两份或提交手工合并结果。
 
-[在 Obsidian 中安装](https://community.obsidian.md/plugins/panbridge) · [中文配置指南](#首次配置) · [English guide](./README.en.md) · [报告问题](https://github.com/averwyn/obsidian-panbridge/issues)
+[在 Obsidian 中安装](https://community.obsidian.md/plugins/panbridge) · [首次配置](#首次配置) · [从自用测试版迁移](#从自用测试版迁移) · [报告问题](https://github.com/averwyn/obsidian-panbridge/issues) · [English guide](./README.en.md)
 
-我想把已有的百度网盘空间用来同步笔记，但手头没有能直接填进 WebDAV 客户端的网盘地址。PanBridge 通过百度网盘开放平台的应用接口访问网盘，用户在自己的设备上完成授权，文件直接在 Obsidian 与百度网盘之间传输。
+开发 PanBridge 的初衷是用已有的百度网盘空间同步笔记。由于没有可直接填写的 WebDAV 地址，PanBridge 通过百度网盘开放平台的接口访问网盘。你在自己的设备上授权后，文件直接在 Obsidian 与百度网盘之间传输。
 
-**使用前请确认** 你有百度账号，以及能访问百度网盘文件的开发者应用。插件不提供公共密钥，能否创建应用、使用哪些权限和额度由百度决定。插件本身免费，界面为简体中文。百度网盘另有可选会员服务，购买会员不能替代开发者应用授权。需要 Obsidian 1.12.3 或更高版本。
+**使用前请准备好百度账号和有文件读写权限的百度网盘开发者应用。** 插件不提供公共密钥，能否创建应用、可用权限和额度由百度决定。插件本身免费，界面为简体中文。百度网盘另有可选会员服务，购买会员不能替代开发者应用授权。需要 Obsidian 1.12.3 或更高版本。
 
 **数据会以原文存入网盘。** 插件不提供端到端加密。首次使用请备份仓库，先用几篇不含敏感信息的笔记测试。请勿让两个同步工具同时管理同一仓库。
 

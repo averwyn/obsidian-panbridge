@@ -1,48 +1,46 @@
-# PanBridge for Baidu Netdisk
+# PanBridge 百度网盘同步
 
-Sync notes and attachments between devices using the storage you already have in Baidu Netdisk. PanBridge connects directly to Baidu through its developer APIs, so you can sync a vault without a WebDAV endpoint or a relay server.
+用已有的百度网盘空间，在电脑、手机和平板之间双向同步 Obsidian 笔记和附件。即使两台设备改了同一篇笔记，也可以保留两个版本，稍后再合并。
 
-**[中文完整指南](./docs/README.zh-CN.md)** · [English guide](./docs/README.en.md) · [Install in Obsidian](https://community.obsidian.md/plugins/panbridge) · [Download ZIP](https://github.com/averwyn/obsidian-panbridge/releases/latest)
+[在 Obsidian 中安装](https://community.obsidian.md/plugins/panbridge) · [图文配置指南](./docs/README.zh-CN.md#首次配置) · [下载离线安装包](https://github.com/averwyn/obsidian-panbridge/releases/latest) · [反馈问题](https://github.com/averwyn/obsidian-panbridge/issues) · [English guide](./docs/README.en.md)
 
-**You need your own Baidu Netdisk developer application with file access.** A Baidu account alone is insufficient. PanBridge has no paid features. Baidu offers optional paid plans and controls storage quotas and access to its APIs. The interface is in Simplified Chinese.
-
-## Installation
-
-In Obsidian 1.12.3 or later, open **Settings → Community plugins → Browse**, search for **PanBridge**, then install and enable it. You can also open the [community listing](https://community.obsidian.md/plugins/panbridge) and select **Add to Obsidian**.
-
-If the directory has not refreshed on your device, download `panbridge-<version>.zip` from [GitHub Releases](https://github.com/averwyn/obsidian-panbridge/releases/latest). Extract the `panbridge` folder into your vault's `.obsidian/plugins/` directory. Reload Obsidian and enable the plugin. Keep any older personal build with the ID `baidu-sync` disabled.
-
-## Usage
-
-Back up your vault. Start with a few non-sensitive files and an empty remote folder. Keep other sync tools off for this vault.
-
-1. Open the [Baidu Netdisk developer platform](https://pan.baidu.com/union) and check that your application can list, upload and download files in its app folder.
-2. In the plugin settings, enter the AppKey and select your SecretKey from the Obsidian keychain. Enter the exact Baidu app name and a dedicated subfolder for this vault.
-3. Authorize your account through Baidu. Open the sync center from the cloud icon, check the connection and run the transfer test.
-4. Preview the local files. Exclude any private paths before the first manual sync. Verify the files in Netdisk before connecting another device to the same app and folder.
-
-![Previewing the target folder in Baidu Netdisk](./docs/images/remote-folder.png)
-
-### Conflicts and recovery
-
-When two devices edit the same note, PanBridge archives both versions in Netdisk. You can choose one, keep both or save your own merge. Automatic sync and deletion propagation are off by default. If you enable deletion propagation, other devices can remove matching local copies. Recovery depends on the retained remote file and its deletion record. Keep an independent backup.
-
-### Privacy
-
-Baidu handles sign-in and file transfers. Selected files, relative paths, sizes and checksums go directly to Baidu. Conflict records can contain past versions and device identifiers. **Files are stored without end-to-end encryption.** The plugin uses Obsidian SecretStorage for the SecretKey and OAuth tokens. It sends no telemetry. Never share your local `data.json`, authorization code or signed download links.
+**使用前需要准备自己的百度网盘开发者应用。** 即使没有 WebDAV 地址，PanBridge 也能通过百度网盘开放平台的接口直接读写文件，无需搭建中转服务器。插件免费，百度网盘会员不能替代开发者应用授权。
 
 ## 安装
 
-在 **设置 → 第三方插件 → 浏览** 中搜索 `PanBridge`，或从[插件市场](https://community.obsidian.md/plugins/panbridge)安装。需要自己的百度网盘开发者应用，无需 WebDAV。插件本身免费，百度网盘会员服务可选。
+在 Obsidian 1.12.3 或更高版本中，打开 **设置 → 第三方插件 → 浏览**，搜索 `PanBridge`，安装并启用 **PanBridge for Baidu Netdisk**。
+
+手动安装时，从[发布页](https://github.com/averwyn/obsidian-panbridge/releases/latest)下载以 `panbridge-` 开头的 ZIP 安装包，将解压出的 `panbridge` 文件夹放进仓库的 `.obsidian/plugins/` 目录，重启 Obsidian 后启用。用过自用测试版 `baidu-sync` 的用户，请先[按迁移说明停用旧版](./docs/README.zh-CN.md#从自用测试版迁移)。
 
 ## 首次配置
 
-先备份仓库。按[中文图文指南](./docs/README.zh-CN.md#首次配置)填写 AppKey、选择 SecretKey，设置网盘目录并授权。文件以原文存入网盘，请先检查同步范围，再手动同步。自用版用户请先阅读[迁移说明](./docs/README.zh-CN.md#从自用测试版迁移)。
+先备份仓库，选几篇不含敏感信息的笔记和一个空的网盘子目录试用。请勿同时用其他同步工具管理这个仓库。
 
-![百度同步中心中的网盘目录、连接检查与同步范围](./docs/images/sync-center.png)
+1. 在[百度网盘开放平台](https://pan.baidu.com/union)确认自己的应用有列出、上传和下载文件的权限。
+2. 打开 **设置 → PanBridge for Baidu Netdisk → 账号与连接**，填写 AppKey，从 Obsidian 钥匙串选择 SecretKey。点击 **设置目录**，填写应用名称和仓库子目录，核对下方显示的完整路径。
+3. 点击 **连接账号**，在百度授权后将一次性授权码粘贴回插件，点击 **完成连接**。
+4. 点击云朵图标打开 **百度同步中心**，依次选择 **检查连接** 和 **测试传输**。打开 **查看本地范围**，排除不想上传的文件，再点击 **立即同步**。
 
-## Development
+![在设置目录窗口核对应用名称、仓库子目录和最终的网盘路径](./docs/images/remote-folder.png)
 
-See [Contributing](./CONTRIBUTING.md) for build commands, testing and privacy precautions. [Report an issue](https://github.com/averwyn/obsidian-panbridge/issues) with a minimal example and redacted logs.
+在网盘中核对第一台设备上传的文件后，再连接第二台设备。建议从空仓库开始，使用相同的百度账号、开发者应用和网盘路径。各设备的排除规则需要分别设置。
 
-An independent community project based on the [Obsidian sample plugin](https://github.com/obsidianmd/obsidian-sample-plugin), licensed under [0BSD](./LICENSE). The bundle includes [spark-md5](https://github.com/satazor/js-spark-md5) (WTFPL 2.0) for file checksums.
+![百度同步中心显示目标目录、连接状态、同步范围和最近同步结果](./docs/images/sync-center.png)
+
+## 同一篇笔记在两台设备上都改过怎么办？
+
+PanBridge 会先把两个版本归档到网盘。打开 **处理冲突**，可以选择一个版本、保留两份，或手动合并后保存结果。
+
+默认只在你手动操作时同步，**传播删除** 也默认关闭。此时删除本地文件，下一次同步可能会把它从网盘下载回来。开启传播删除后，其他设备可能移除对应的本地副本。只有网盘仍保留文件和删除记录时，才能通过插件恢复。详见[文件如何变化](./docs/README.zh-CN.md#文件如何变化)。
+
+## 隐私与数据安全
+
+**文件以原文存入百度网盘，插件不提供端到端加密。** 同步时，文件内容、相对路径、大小和校验值直接发送给百度。冲突记录可能包含旧版本和设备标识。插件不收集遥测数据。
+
+SecretKey 和授权令牌保存在 Obsidian 钥匙串中。请勿公开插件的 `data.json`、授权码或带签名的下载链接。更多细节见[隐私与网络](./docs/README.zh-CN.md#隐私与网络)。
+
+## 开发与反馈
+
+[贡献指南](./CONTRIBUTING.md)说明了如何构建、测试和[报告问题](https://github.com/averwyn/obsidian-panbridge/issues)。反馈时请使用示例文件名，删去账号、密钥和私人笔记内容。
+
+PanBridge 是独立社区项目，与百度和 Obsidian 均无官方隶属关系。基于 [Obsidian 示例插件](https://github.com/obsidianmd/obsidian-sample-plugin)开发，采用 [0BSD 许可](./LICENSE)。插件使用 [spark-md5](https://github.com/satazor/js-spark-md5)（WTFPL 2.0）校验文件。

@@ -1,8 +1,8 @@
 {
 	"name": "obsidian-panbridge",
-	"version": "0.7.2",
+	"version": "0.7.3",
 	"private": true,
-	"description": "Sync Obsidian notes and attachments through your own Baidu Netdisk app.",
+	"description": "用百度网盘双向同步 Obsidian 笔记和附件，支持跨设备处理编辑冲突和恢复误删文件。通过自己的百度网盘开发者应用直连，无需 WebDAV 或中转服务器。",
 	"repository": "github:averwyn/obsidian-panbridge",
 	"main": "main.js",
 	"type": "module",
