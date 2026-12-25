@@ -44,3 +44,18 @@ SecretKey 和授权令牌保存在 Obsidian 钥匙串中。请勿公开插件的
 [贡献指南](./CONTRIBUTING.md)说明了如何构建、测试和[报告问题](https://github.com/averwyn/obsidian-panbridge/issues)。反馈时请使用示例文件名，删去账号、密钥和私人笔记内容。
 
 PanBridge 是独立社区项目，与百度和 Obsidian 均无官方隶属关系。基于 [Obsidian 示例插件](https://github.com/obsidianmd/obsidian-sample-plugin)开发，采用 [0BSD 许可](./LICENSE)。插件使用 [spark-md5](https://github.com/satazor/js-spark-md5)（WTFPL 2.0）校验文件。
+
+<details>
+<summary>English quick start</summary>
+
+PanBridge syncs notes and attachments between devices through your own Baidu Netdisk developer app. You can keep both copies of a conflicting note and recover a deleted file if its content and deletion record remain in Netdisk. No WebDAV server is required. The interface is in Simplified Chinese.
+
+## Installation
+
+In Obsidian 1.12.3 or later, open **Settings → Community plugins → Browse**, search for **PanBridge**, then install and enable it. The plugin is free. You need a Baidu account and a developer application with file access, even if you have a paid Baidu storage plan.
+
+## Usage
+
+Back up your vault first. Files go directly to Baidu without end-to-end encryption. Follow the [English setup guide](./docs/README.en.md) to configure your app credentials, choose an empty folder and authorize your account. Preview the files before starting a manual sync. Verify the uploaded files before connecting another device.
+
+</details>
