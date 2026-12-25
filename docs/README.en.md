@@ -2,7 +2,7 @@
 
 PanBridge syncs Obsidian notes and attachments directly with your own Baidu Netdisk storage. It uses Baidu's developer APIs and OAuth. No WebDAV endpoint, shared app credentials or relay server is required. The interface is in Simplified Chinese.
 
-**Requirements** include Obsidian 1.12.3 or later, a Baidu account, and a Baidu Netdisk developer application with file access. Baidu controls eligibility, quotas and permissions. PanBridge is free and independent of Baidu and Obsidian.
+**Requirements** include Obsidian 1.12.3 or later, a Baidu account, and a Baidu Netdisk developer application with file access. Baidu controls eligibility, quotas and permissions. PanBridge is free and independent of Baidu and Obsidian. Baidu offers optional paid plans. A membership does not replace a developer application.
 
 **Files are stored in plaintext on Baidu Netdisk.** Back up your vault first. Test with a few non-sensitive files and keep other sync tools off for the same vault.
 
@@ -37,4 +37,4 @@ The SecretKey and OAuth tokens use Obsidian SecretStorage. Local `data.json` inc
 
 If you used the private `baidu-sync` build, disable it first. That ID belongs to another project in the community directory. Install the public `panbridge` build separately, reauthorize and re-enter your original folder and exclusions. Do not copy the old settings file.
 
-See the [Chinese guide](../README.md) for development commands and the [0BSD license](../LICENSE).
+See the [Chinese guide](./README.zh-CN.md), [development instructions](../CONTRIBUTING.md) and [0BSD license](../LICENSE).
