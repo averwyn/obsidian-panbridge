@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-panbridge",
-	"version": "0.7.1",
+	"version": "0.7.2",
 	"private": true,
 	"description": "Sync Obsidian notes and attachments through your own Baidu Netdisk app.",
 	"repository": "github:averwyn/obsidian-panbridge",
