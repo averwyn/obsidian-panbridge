@@ -221,7 +221,7 @@ export function buildConflictStates(
 			frontier.flatMap((resolution) => resolution.resultHashes),
 		);
 		const resolution = resolved
-			? [...frontier].sort(compareRecordOrder).at(-1) ?? null
+			? [...frontier].sort(compareRecordOrder).pop() ?? null
 			: null;
 
 		states.push({

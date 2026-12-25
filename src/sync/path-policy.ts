@@ -9,7 +9,7 @@ export function shouldSyncPath(path: string, configDir: string, excludedPatterns
 		.toLowerCase();
 	const pathLower = path.toLowerCase();
 	const segments = path.split('/');
-	const fileName = segments.at(-1)?.toLowerCase() ?? '';
+	const fileName = segments[segments.length - 1] ?? '';
 	const isConfigPath =
 		normalizedConfigDir.length > 0 &&
 		(pathLower === normalizedConfigDir ||
@@ -18,23 +18,24 @@ export function shouldSyncPath(path: string, configDir: string, excludedPatterns
 	if (
 		segments.some((segment) => !segment || segment.startsWith('.') || segment.endsWith('.') || segment !== segment.trim()) ||
 		isConfigPath ||
-		excludedPatterns.some((pattern) => matchesExclusion(path, pattern))
+		excludedPatterns.some((pattern) => matchesExclusion(path, fileName, pattern))
 	) {
 		return false;
 	}
 
+	const lowerName = fileName.toLowerCase();
 	return !(
-		fileName.endsWith('.tmp') ||
-		fileName.startsWith('_baidu-sync-download-') ||
-		fileName.includes('.sync-conflict-') ||
-		fileName.includes('.conflict-')
+		lowerName.endsWith('.tmp') ||
+		lowerName.startsWith('_baidu-sync-download-') ||
+		lowerName.includes('.sync-conflict-') ||
+		lowerName.includes('.conflict-')
 	);
 }
 
-function matchesExclusion(path: string, patternValue: string): boolean {
+function matchesExclusion(path: string, fileName: string, patternValue: string): boolean {
 	const pattern = patternValue.trim().replaceAll('\\', '/').replace(/^\/+/, '');
 	if (!pattern) return false;
-	const candidate = pattern.includes('/') ? path : path.split('/').at(-1) ?? '';
+	const candidate = pattern.includes('/') ? path : fileName;
 	let source = '';
 	for (let index = 0; index < pattern.length; index += 1) {
 		const character = pattern.charAt(index);

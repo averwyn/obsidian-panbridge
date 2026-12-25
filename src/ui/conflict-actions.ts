@@ -92,7 +92,7 @@ function latestHeadForHash(
 		.sort((a, b) =>
 			a.createdAt - b.createdAt ||
 			a.eventId.localeCompare(b.eventId))
-		.at(-1);
+		.pop();
 }
 
 function describeVersion(

@@ -2,20 +2,34 @@
 
 用自己的百度网盘空间，在电脑、手机和平板之间双向同步 Obsidian 笔记与附件。两台设备改了同一篇笔记时，可以在任一设备选择版本、保留两份或提交手工合并结果。
 
+PanBridge syncs notes and attachments across devices using your own Baidu Netdisk storage. It connects directly to Baidu through its developer APIs. You need a Baidu account and a developer application with file access. The interface is in Simplified Chinese.
+
+[在 Obsidian 中安装](https://community.obsidian.md/plugins/panbridge) · [中文配置指南](#首次配置) · [English guide](./docs/README.en.md) · [报告问题](https://github.com/averwyn/obsidian-panbridge/issues)
+
 我想把已有的百度网盘空间用来同步笔记，但手头没有能直接填进 WebDAV 客户端的网盘地址。PanBridge 通过百度网盘开放平台的应用接口访问网盘，用户在自己的设备上完成授权，文件直接在 Obsidian 与百度网盘之间传输。
 
 **使用前请确认** 你有百度账号，以及能访问百度网盘文件的开发者应用。插件不提供公共密钥，能否创建应用、使用哪些权限和额度由百度决定。插件免费，界面为简体中文。需要 Obsidian 1.12.3 或更高版本。
 
 **数据会以原文存入网盘。** 插件不提供端到端加密。首次使用请备份仓库，先用几篇不含敏感信息的笔记测试。请勿让两个同步工具同时管理同一仓库。
 
-[下载最新版](https://github.com/averwyn/obsidian-panbridge/releases/latest) · [English guide](./docs/README.en.md) · [报告问题](https://github.com/averwyn/obsidian-panbridge/issues)
+## Installation
+
+Open [PanBridge in the community directory](https://community.obsidian.md/plugins/panbridge), select **Add to Obsidian**, then install and enable it in your vault. If your client has not picked up the listing yet, extract the `panbridge` folder from the [latest release ZIP](https://github.com/averwyn/obsidian-panbridge/releases/latest) into `.obsidian/plugins/` and reload Obsidian.
+
+## Usage
+
+Back up your vault first. In settings, enter your application's AppKey, select its SecretKey from the keychain and choose an empty folder in Baidu Netdisk. Authorize the account, preview the files and run a manual sync. Use the same application and folder on your other devices. Files go directly to Baidu without end-to-end encryption. See the [English setup and privacy guide](./docs/README.en.md) for exact steps, exclusions and conflict recovery.
 
 ## 安装
+
+在 **设置 → 第三方插件 → 浏览** 中搜索 `PanBridge`，或从[官方插件市场](https://community.obsidian.md/plugins/panbridge)选择 **Add to Obsidian**。安装后启用插件。每台设备都需要单独配置。
+
+### 手动安装
 
 1. 在 [GitHub Releases](https://github.com/averwyn/obsidian-panbridge/releases/latest) 下载以 `panbridge-` 开头的 ZIP 安装包。GitHub 自动生成的 **Source code** 压缩包只含源码。
 2. 解压，把整个 `panbridge` 文件夹放进仓库的 `.obsidian/plugins/` 目录。如果改过 Obsidian 配置目录，请使用实际目录。
 3. 确认 `panbridge` 文件夹下直接包含 `main.js`、`manifest.json` 和 `styles.css`。也可以从同一版本的发布页分别下载这三个文件。
-4. 重新加载 Obsidian，在 **设置 → 第三方插件** 中启用 **PanBridge for Baidu Netdisk**。每台设备都需要安装和配置。
+4. 重新加载 Obsidian，在 **设置 → 第三方插件** 中启用 **PanBridge for Baidu Netdisk**。
 
 如果使用 BRAT，可添加仓库 `averwyn/obsidian-panbridge`。插件自身没有后台更新程序。
 
@@ -47,6 +61,8 @@
 5. 在第二台设备重复以上配置，建议先用空仓库下载。用一篇测试笔记检查两个方向的修改。确认工作正常后，再决定是否开启自动同步和传播删除。
 
 日常可以用云朵图标、桌面状态栏或命令面板中的 **打开同步中心**。出现失败时，选择 **重试同步** 会重新比较当前内容。上次完整成功时间仅在没有失败、未解决冲突、超限跳过或待确认删除时更新。
+
+![示例仓库中的百度同步中心，可检查网盘目录、同步范围和连接状态](./docs/images/sync-center.png)
 
 ## 文件如何变化
 

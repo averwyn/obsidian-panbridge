@@ -2,8 +2,9 @@
 	width: min(720px, calc(100vw - 32px));
 }
 
-.panbridge-panel [hidden] {
-	display: none !important;
+.panbridge-modal .panbridge-panel .panbridge-hint[hidden],
+.panbridge-modal .panbridge-panel .setting-item-control button[hidden] {
+	display: none;
 }
 
 .panbridge-panel .setting-item-description {

@@ -338,10 +338,10 @@ function hasDivergentResolvedResults(states: ConflictState[]): boolean {
 function latestResolvedState(
 	states: ConflictState[],
 ): ConflictState | null {
-	return [...states]
+	return states
 		.filter((state) => state.status === 'resolved' && state.resolution)
 		.sort((a, b) =>
 			a.resolution!.createdAt - b.resolution!.createdAt ||
 			a.resolution!.eventId.localeCompare(b.resolution!.eventId))
-		.at(-1) ?? null;
+		.pop() ?? null;
 }

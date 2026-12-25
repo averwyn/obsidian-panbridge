@@ -147,6 +147,20 @@ function visibleText(content: ElementView): string {
 beforeEach(() => { notices.length = 0; });
 
 describe('SyncCenterModal', () => {
+	it('shows setup guidance and the pause button only when relevant', () => {
+		const h = makeHarness(); h.modal.onOpen();
+		const guide = h.content.children.find((element) => element.tag === 'p')!;
+		const pause = h.row('自动同步').buttons[0]!.buttonEl;
+		expect(guide.hidden).toBe(true);
+		expect(pause.hidden).toBe(true);
+		h.host.settings.accountId = '';
+		h.host.settings.autoSyncOnChange = true;
+		h.syncStatus.set('需要检查账号');
+		expect(guide.hidden).toBe(false);
+		expect(pause.hidden).toBe(false);
+		h.modal.onClose();
+	});
+
 	it('collapses connection tools for a configured vault and expands them during setup', () => {
 		const h = makeHarness(); h.modal.onOpen();
 		const connection = h.content.children.find((element) => element.tag === 'details')!;

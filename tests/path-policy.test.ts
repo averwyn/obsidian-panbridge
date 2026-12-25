@@ -56,4 +56,12 @@ describe('shouldSyncPath', () => {
 	it('does not treat regex characters in exclusion patterns as expressions', () => {
 		expect(shouldSyncPath('notes/file1.md', configDir, ['file[0-9].md'])).toBe(true);
 	});
+
+	it('matches a file name at any depth but never matches its parent folders', () => {
+		const exclusions = ['*.zip', 'draft?.md'];
+		expect(shouldSyncPath('资料/Work/DrAfT1.MD', configDir, exclusions)).toBe(false);
+		expect(shouldSyncPath('Files/REPORT.ZIP', configDir, exclusions)).toBe(false);
+		expect(shouldSyncPath('Files/REPORT.ZIP/note.md', configDir, exclusions)).toBe(true);
+		expect(shouldSyncPath('Files/EDIT.TMP', configDir, exclusions)).toBe(false);
+	});
 });

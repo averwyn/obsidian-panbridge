@@ -8,7 +8,9 @@ PanBridge syncs Obsidian notes and attachments directly with your own Baidu Netd
 
 ## Installation
 
-Download the `panbridge-*.zip` package from [GitHub Releases](https://github.com/averwyn/obsidian-panbridge/releases/latest). Extract the `panbridge` folder into your vault's `.obsidian/plugins/` directory. If you use a custom configuration directory, use that directory instead. The folder should directly contain `manifest.json`, `main.js` and `styles.css`. Reload Obsidian and enable **PanBridge for Baidu Netdisk** under **Settings → Community plugins**.
+Open **Settings → Community plugins → Browse** and search for `PanBridge`, or select **Add to Obsidian** on the [community listing](https://community.obsidian.md/plugins/panbridge). Install and enable the plugin in each vault you want to sync.
+
+For manual installation, download the `panbridge-*.zip` package from [GitHub Releases](https://github.com/averwyn/obsidian-panbridge/releases/latest). Extract the `panbridge` folder into your vault's `.obsidian/plugins/` directory. If you use a custom configuration directory, use that directory instead. The folder should directly contain `manifest.json`, `main.js` and `styles.css`. Reload Obsidian and enable **PanBridge for Baidu Netdisk** under **Settings → Community plugins**.
 
 ## Connect and sync
 
