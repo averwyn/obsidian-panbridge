@@ -1,0 +1,10 @@
+{
+	"id": "panbridge",
+	"name": "PanBridge for Baidu Netdisk",
+	"version": "0.7.0",
+	"minAppVersion": "1.12.3",
+	"description": "Sync notes and attachments with your own Baidu Netdisk app. Resolve conflicts across devices and recover deleted files.",
+	"author": "averwyn",
+	"authorUrl": "https://github.com/averwyn",
+	"isDesktopOnly": false
+}

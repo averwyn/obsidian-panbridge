@@ -1,0 +1,90 @@
+.panbridge-modal {
+	width: min(720px, calc(100vw - 32px));
+}
+
+.panbridge-panel [hidden] {
+	display: none !important;
+}
+
+.panbridge-panel .setting-item-description {
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+
+.panbridge-panel .setting-item-control {
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.panbridge-current .setting-item-description {
+	color: var(--text-normal);
+	font-weight: 600;
+}
+
+.panbridge-current[data-outcome="partial"] .setting-item-description,
+.panbridge-current[data-outcome="failed"] .setting-item-description,
+.panbridge-error {
+	color: var(--text-error);
+}
+
+.panbridge-disclosure {
+	margin-block: 16px;
+}
+
+.panbridge-disclosure summary {
+	cursor: pointer;
+	font-weight: 600;
+	padding-block: 8px;
+}
+
+.panbridge-disclosure summary:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 2px;
+}
+
+.panbridge-panel input[type="text"] {
+	max-width: 100%;
+}
+
+.panbridge-hint {
+	color: var(--text-muted);
+	line-height: 1.6;
+}
+
+.panbridge-path-list,
+.panbridge-detail-list {
+	max-height: 260px;
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+	padding-inline-start: 24px;
+	line-height: 1.6;
+}
+
+.panbridge-status {
+	cursor: pointer;
+}
+
+.panbridge-status:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -2px;
+}
+
+@media (max-width: 600px) {
+	.panbridge-panel button {
+		min-height: 44px;
+	}
+
+	.panbridge-panel .panbridge-folder-input {
+		width: 100%;
+	}
+
+	.panbridge-panel .setting-item {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 8px;
+	}
+
+	.panbridge-panel .setting-item-control {
+		justify-content: flex-start;
+	}
+}
